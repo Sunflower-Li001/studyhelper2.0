@@ -1,0 +1,16 @@
+{
+  "subtypes": [
+    {
+      "id": "study_chinese",
+      "label": "学习中文",
+      "locale": "zh-CN",
+      "mode": "lower"
+    },
+    {
+      "id": "study_english",
+      "label": "Study English",
+      "locale": "en-US",
+      "mode": "lower"
+    }
+  ]
+}

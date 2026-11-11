@@ -1,0 +1,12 @@
+[
+  {
+    "case": "single_phone",
+    "status": 200,
+    "content": "{\"signal\":\"distracted\",\"person_count\":1,\"evidence\":\"phone_use\",\"confidence\":0.9,\"reasoning\":\"可见一人手持手机置于面前，呈拍摄或操作手机的姿势\"}"
+  },
+  {
+    "case": "empty_camera",
+    "status": 200,
+    "content": "{\"signal\":\"unknown\",\"person_count\":0,\"evidence\":\"unclear\",\"confidence\":0.9,\"reasoning\":\"画面仅见天花板，未见任何人员或学习区域\"}"
+  }
+]

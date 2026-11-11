@@ -1,0 +1,37 @@
+[
+  {
+    "file": "soil-color.jpg",
+    "asset": "brown_mud_02",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_mud_02/brown_mud_02_diff_1k.jpg",
+    "license": "CC0",
+    "bytes": 527741
+  },
+  {
+    "file": "soil-normal.jpg",
+    "asset": "brown_mud_02",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_mud_02/brown_mud_02_nor_gl_1k.jpg",
+    "license": "CC0",
+    "bytes": 1397011
+  },
+  {
+    "file": "soil-rough.jpg",
+    "asset": "brown_mud_02",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_mud_02/brown_mud_02_rough_1k.jpg",
+    "license": "CC0",
+    "bytes": 422119
+  },
+  {
+    "file": "field-color.jpg",
+    "asset": "aerial_grass_rock",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/aerial_grass_rock/aerial_grass_rock_diff_1k.jpg",
+    "license": "CC0",
+    "bytes": 666655
+  },
+  {
+    "file": "meadow.hdr",
+    "asset": "meadow_2",
+    "source": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/meadow_2_1k.hdr",
+    "license": "CC0",
+    "bytes": 1552993
+  }
+]
