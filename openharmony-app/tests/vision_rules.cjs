@@ -1,0 +1,439 @@
+// Run with Node >=24. SDK/network calls are mocked; no key is read and no request is sent.
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const { stripTypeScriptTypes } = require('node:module');
+const root = path.resolve(__dirname, '..');
+const base = path.join(root, 'entry/src/main/ets');
+let clock = 100000;
+let requests = [];
+let destroyed = 0;
+let reply = async () => ({responseCode: 200, result: JSON.stringify({choices: [{message: {content: '{}'}}]})});
+const sdk = {systemDateTime: {getTime: () => clock}};
+const http = {RequestMethod: {POST: 'POST'}, createHttp: () => ({
+  request: async (url, options) => { requests.push({url, options}); return reply(); },
+  destroy: () => { destroyed++; }
+})};
+const imageKit = {image: {ComponentType: {JPEG: 1}, createImageSource: () => ({
+  createPixelMap: async () => ({getPixelBytesNumber: () => 4, readPixelsToBuffer: async () => {}, release: async () => {}}),
+  release: async () => {}
+})}};
+const preferenceValues = new Map();
+let preferenceFlushes = 0;
+const preferenceSdk = {preferences:{getPreferencesSync:()=>({
+  getSync:(key,fallback)=>preferenceValues.get(key)??fallback,
+  putSync:(key,value)=>preferenceValues.set(key,value),
+  flush:async()=>{preferenceFlushes++;}
+})}};
+const audioEvents=[];
+const audioSdk={audio:{AudioSamplingRate:{SAMPLE_RATE_24000:24000,SAMPLE_RATE_44100:44100},AudioChannel:{CHANNEL_1:1},
+  AudioSampleFormat:{SAMPLE_FORMAT_S16LE:1},AudioEncodingType:{ENCODING_TYPE_RAW:0},StreamUsage:{STREAM_USAGE_NOTIFICATION:1},
+  createAudioRenderer:async options=>{
+    audioEvents.push({event:'create',options});
+    return {getBufferSize:async()=>4,start:async()=>audioEvents.push({event:'start'}),
+      write:async buffer=>{const length=Math.min(2,buffer.byteLength);audioEvents.push({event:'write',bytes:[...new Uint8Array(buffer).slice(0,length)]});return length;},
+      drain:async()=>audioEvents.push({event:'drain'}),stop:async()=>audioEvents.push({event:'stop'}),release:async()=>audioEvents.push({event:'release'})};
+  }
+}};
+require.extensions['.ets'] = (module, filename) => {
+  let source = fs.readFileSync(filename, 'utf8');
+  const names = [...source.matchAll(/export\s+(?:class|enum)\s+(\w+)/g)].map(m => m[1]);
+  source = source.replace(/import\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"];?/g,
+    (_, names, target) => `const {${names.replace(/\bas\s+/g, ': ')}}=require('${target}');`);
+  source = source.replace(/import\s+(\w+)\s+from\s+['"]([^'"]+)['"];?/g,
+    (_, name, target) => `const ${name}=require('${target}');`);
+  source = source.replace(/export\s+(class|enum)\s/g, '$1 ');
+  const originalRequire = module.require.bind(module);
+  module.require = target => {
+    if (target === '@kit.BasicServicesKit') return sdk;
+    if (target === '@ohos.net.http') return http;
+    if (target === './LocalAiConfig') return {DEEPSEEK_API_KEY: 'test-key-not-a-real-secret'};
+    if (target === '@kit.ImageKit') return imageKit;
+    if (target === '@kit.CameraKit') return {camera:{CameraFormat:{CAMERA_FORMAT_JPEG:2000,CAMERA_FORMAT_YUV_420_SP:1003}}};
+    if (target === '@kit.AbilityKit' || target === '@ohos.net.socket') return {};
+    if (target === '@kit.ArkData') return preferenceSdk;
+    if (target === '@kit.AudioKit') return audioSdk;
+    if (target === '@kit.PerformanceAnalysisKit') return {hilog:{warn(){},info(){},error(){}}};
+    if (target === '@ohos.buffer') return Buffer;
+    if (target === './LocalDeploymentConfig') return {CLOUD_HOST:'http://local-test.invalid'};
+    if (target === '@ohos.util') return {Base64Helper: class {
+      encodeToStringSync(a) {return Buffer.from(a).toString('base64');}
+      decodeSync(a) {return new Uint8Array(Buffer.from(a,'base64'));}
+    }};
+    return originalRequire(target);
+  };
+  module._compile(stripTypeScriptTypes(source, {mode: 'transform'}) + '\nmodule.exports={' + names.join(',') + '};', filename);
+};
+const load = (name, folder = 'service') => require(path.join(base, folder, name + '.ets'));
+const {DetectionSignal: D} = load('DetectionSignal', 'model');
+const {FocusState: F} = load('FocusState', 'model');
+const {RewardLevel: L} = load('RewardLevel', 'model');
+const {VisionVerdictParser: P} = load('VisionVerdictParser');
+const {FocusDetectService: S} = load('FocusDetectService');
+const {AttentionReminderService: Reminders} = load('AttentionReminderService');
+const {TreeGrowthService: T} = load('TreeGrowthService');
+const {RewardService: R} = load('RewardService');
+const {SessionHistoryService: H} = load('SessionHistoryService');
+const {MessageCodec: M} = load('MessageCodec', 'sync');
+const {ServerAiService: API} = load('ServerAiService');
+const {AiFocusAnalyzer: AI} = load('AiFocusAnalyzer');
+const {CameraPreviewService: Camera} = load('CameraPreviewService');
+const results = [];
+const observation = changes => JSON.stringify({signal: 'learning', person_count: 1, evidence: 'writing', confidence: 0.83, reasoning: 'Visible pen on paper', ...changes});
+const flush = () => new Promise(resolve => setImmediate(resolve));
+async function test(name, fn) {
+  try { await fn(); results.push({name, passed: true}); }
+  catch (error) { results.push({name, passed: false, error: error.message}); }
+}
+function pageMethod(file, name, globals = {}) {
+  const lines = fs.readFileSync(path.join(base, 'pages', file + '.ets'), 'utf8').split(/\r?\n/);
+  const start = lines.findIndex(line => line.startsWith('  private ' + name + '(') || line.startsWith('  private async ' + name + '('));
+  assert(start >= 0);
+  let end = start + 1;
+  while (end < lines.length && !/^  (?:private |build\(|aboutTo)/.test(lines[end])) end++;
+  const text = 'class Extracted {\n' + lines.slice(start, end).join('\n') + '\n}\nExtracted.prototype.' + name;
+  return vm.runInNewContext(stripTypeScriptTypes(text, {mode: 'transform'}), {...globals});
+}
+(async () => {
+  await test('Only explicit reading/writing evidence permits learning; score is preserved', () => {
+    for (const evidence of ['reading', 'writing']) {
+      const verdict = P.parse(observation({evidence}), 123);
+      assert.equal(verdict.signal, D.NORMAL); assert.equal(verdict.confidence, 0.83); assert.equal(verdict.ts, 123);
+    }
+  });
+  await test('Ambiguous, low-score, multi-person and mismatched evidence stay unknown', () => {
+    for (const changes of [{confidence: 0.69}, {person_count: 2}, {person_count: 0}, {evidence: 'unclear'},
+      {signal: 'normal'}, {evidence: 'phone_use'}, {confidence: 1.5}, {confidence: '0.9'}, {person_count: -1}]) {
+      assert.equal(P.parse(observation(changes), 123).signal, D.UNKNOWN);
+    }
+    for (const value of ['', '[]', 'null', 'bad json', '{}', 'err_missing_ai_api_key']) assert.equal(P.parse(value, 123).signal, D.UNKNOWN);
+  });
+  await test('Away requires empty-seat evidence; phone behavior maps to suspected deviation', () => {
+    assert.equal(P.parse(observation({signal:'away', person_count:0, evidence:'empty_seat'}), 123).signal, D.NO_FACE);
+    assert.equal(P.parse(observation({signal:'away', person_count:0, evidence:'unclear'}), 123).signal, D.UNKNOWN);
+    assert.equal(P.parse(observation({signal:'distracted', evidence:'phone_use'}), 123).signal, D.DISTRACTED);
+  });
+  await test('Unknown immediately clears a previous confirmed state', () => {
+    const s = new S(); assert.equal(s.nextState(D.NORMAL), F.FOCUSED);
+    assert.equal(s.nextState(D.UNKNOWN), F.IDLE); assert.equal(s.nextState('unexpected'), F.IDLE);
+  });
+  await test('Cached verdict is not counted as independent observations', () => {
+    const s = new S(); s.nextState(D.NORMAL, 1);
+    for (let i = 0; i < 8; i++) assert.equal(s.nextState(D.DISTRACTED, 2), F.FOCUSED);
+    assert.equal(s.nextState(D.DISTRACTED, 3), F.FOCUSED);
+    assert.equal(s.nextState(D.DISTRACTED, 4), F.DISTRACTED);
+  });
+  await test('Unknown causes neither nagging nor tree growth/health change', () => {
+    const reminders = new Reminders();
+    for (let i=0;i<40;i++) assert.equal(reminders.nextReminder(F.IDLE), '');
+    assert.equal(T.nextGrowthScore(50, F.IDLE, 30), 50);
+    assert.equal(T.nextHealthScore(60, F.IDLE, 30), 60);
+  });
+  await test('No evidence or partially unconfirmed sessions receive no rating', () => {
+    assert.equal(R.getSessionRewardLevel(0,0,0,0), L.PENDING);
+    assert.equal(R.getSessionRewardLevel(300,0,0,1), L.PENDING);
+    assert.equal(R.getSessionRewardLevel(90,10,0,0), L.GOLD);
+    assert.equal(R.getFocusRate(80,10,10), 80);
+  });
+  await test('Pending history and protocol retain unconfirmed time', () => {
+    const record = H.createRecord('task',10,0,0,100,L.PENDING,20);
+    assert.equal(record.unconfirmedSeconds, 20); assert(H.getRecordText(record).includes('20s'));
+    const message = JSON.parse(M.encodeSessionFinish('device','session','task',10,0,0,100,L.PENDING,20));
+    assert.equal(message.payload.unconfirmedSeconds,20); assert.equal(message.payload.rewardLevel,L.PENDING);
+  });
+  await test('Vision request contains a real image block and valid JSON-output settings', async () => {
+    const text = await API.callVisionDirect('Return json: "quoted"\ntext', 'AA=='); assert.equal(text,'{}');
+    const body = JSON.parse(requests.at(-1).options.extraData);
+    assert.equal(body.model,'deepseek-flash'); assert.equal(body.messages[0].content[1].image_url.url,'data:image/jpeg;base64,AA==');
+    assert.equal(body.response_format.type,'json_object'); assert.equal(body.thinking.type,'disabled');
+  });
+  await test('HTTP request resources are released on network failure', async () => {
+    const before=destroyed; reply=async()=>{throw new Error('mock network error');};
+    assert((await API.callVisionDirect('json','AA==')).startsWith('err_')); assert.equal(destroyed,before+1);
+  });
+  await test('Camera cannot turn a normal frame-difference result into learning', async () => {
+    const camera = new Camera(); let result;
+    camera.aiAnalyzer={setLastJpegBase64(){},tryTriggerAi(){},getLastVerdict(){return null;}};
+    camera.frameAnalyzer={analyzeLuma(){return {signal:D.NORMAL,message:'test',faceVisible:true};}};
+    camera.detectionCallback=value=>{result=value;};
+    assert.equal(await camera.doAnalyzeH({size:{width:1,height:1},getComponent:async()=>({byteBuffer:new ArrayBuffer(4)})}),true);
+    assert.equal(result.signal,D.UNKNOWN); assert.equal(result.faceInfo.visible,false);
+  });
+  await test('Captured evidence expires and old-session requests cannot overwrite new sessions', async () => {
+    let resolveOld,resolveNew; let calls=0;
+    API.callVisionDirect=()=>new Promise(resolve=>{calls++; if(calls===1)resolveOld=resolve;else resolveNew=resolve;});
+    const ai=new AI(); ai.setLastJpegBase64('AA=='); ai.tryTriggerAi(); ai.reset(); clock+=6000;
+    ai.setLastJpegBase64('BB=='); ai.tryTriggerAi(); resolveOld(observation({})); await flush();
+    assert.equal(ai.getLastVerdict(),null); ai.tryTriggerAi(); assert.equal(calls,2);
+    resolveNew(observation({})); await flush(); assert.equal(ai.getLastVerdict().signal,D.NORMAL);
+    clock+=10001; assert.equal(ai.getLastVerdict(),null);
+  });
+  await test('Actual server applyState freezes all growth and health effects while pending', () => {
+    const apply=pageMethod('ServerPage','applyState',{FocusState:F});
+    const state={unconfirmedSeconds:0,growthScore:60,healthScore:50,focusedSeconds:0,dormantTrees:1,isDormant:true};
+    apply.call(state,F.IDLE,15); assert.equal(state.unconfirmedSeconds,15);
+    assert.equal(state.growthScore,60); assert.equal(state.healthScore,50); assert.equal(state.dormantTrees,1); assert.equal(state.focusedSeconds,0);
+  });
+  await test('Actual client start does not assume learning before a camera result', () => {
+    const start=pageMethod('ClientPage','startTimer',{FocusState:F,DetectionSignal:D,setInterval:()=>1});
+    const state={isRunning:false,demoMode:false,startCameraPreview(){},focusDetector:new S(),reminderService:new Reminders(),updateSeasonImage(){},updateStudyStateMessage(){}};
+    start.call(state); assert.equal(state.focusState,F.IDLE); assert.equal(state.detectionSignal,D.UNKNOWN);
+  });
+  await test('Actual client ring measures elapsed task time without inventing a focus percentage', () => {
+    const progress=pageMethod('ClientPage','getTaskProgress');
+    assert.equal(progress.call({isTaskPublished:false,totalSeconds:1500,remainSeconds:1500}),0);
+    assert.equal(progress.call({isTaskPublished:true,totalSeconds:1500,remainSeconds:1500}),0);
+    assert.equal(progress.call({isTaskPublished:true,totalSeconds:1500,remainSeconds:750,focusState:F.IDLE}),50);
+    assert.equal(progress.call({isTaskPublished:true,totalSeconds:1500,remainSeconds:-1}),100);
+    assert.equal(progress.call({isTaskPublished:true,totalSeconds:0,remainSeconds:0}),0);
+  });
+  await test('Actual camera label distinguishes missing permission and failed startup from starting', () => {
+    const label=pageMethod('ClientPage','getCameraText');
+    assert.equal(label.call({isCameraActive:true,cameraPermissionReady:false}),'需要相机权限');
+    assert.equal(label.call({isCameraActive:true,cameraPermissionReady:true,cameraPreviewStarting:true}),'相机启动中');
+    assert.equal(label.call({isCameraActive:true,cameraPermissionReady:true,cameraPreviewStarting:false,cameraPreviewReady:false}),'相机暂不可用');
+    assert.equal(label.call({isCameraActive:true,cameraPermissionReady:true,cameraPreviewStarting:false,cameraPreviewReady:true}),'');
+  });
+  await test('Actual client rejects stale camera evidence and clears the old AI label', () => {
+    const update=pageMethod('ClientPage','updateFocusFromDetection',{FocusState:F,DetectionSignal:D,systemDateTime:sdk.systemDateTime});
+    const state={demoMode:false,isCameraActive:true,cameraPreviewReady:true,lastDetectionTime:clock-5001,lastEvidenceId:1,
+      detectionSignal:D.NORMAL,focusDetector:new S(),reminderService:new Reminders()};
+    state.focusDetector.nextState(D.NORMAL,1); update.call(state);
+    assert.equal(state.focusState,F.IDLE); assert.equal(state.lastAiSignal,D.UNKNOWN);
+  });
+  await test('Actual server stops rewarding a disconnected sender after evidence expires', () => {
+    let tick;
+    const start=pageMethod('ServerPage','startSessionTimer',{FocusState:F,systemDateTime:sdk.systemDateTime,setInterval:fn=>{tick=fn;return 1;},clearInterval(){}});
+    const state={sessionTimerId:-1,lastStudyStateTime:clock-5001,currentFocusState:F.FOCUSED,remainSeconds:10,
+      applyState(value){this.applied=value;},finishSession(){}};
+    start.call(state); tick(); assert.equal(state.currentFocusState,F.IDLE); assert.equal(state.applied,F.IDLE);
+  });
+  await test('Actual session settlement keeps a pending record without awarding or killing a tree', () => {
+    const {ReportService}=load('ReportService'); const {ForestService}=load('ForestService');
+    const finish=pageMethod('ServerPage','finishSession',{RewardService:R,RewardLevel:L,MessageCodec:M,ReportService,ForestService,SessionHistoryService:H});
+    const state={isTaskReceived:true,isSessionFinished:false,focusedSeconds:10,distractedSeconds:0,awaySeconds:0,
+      unconfirmedSeconds:20,totalTrees:2,healthyTrees:1,witheredTrees:0,deadTrees:1,taskName:'task',currentSessionId:'session',treeRecords:[],
+      pauseSession(){},sendSocketPacket(value){this.sent=JSON.parse(value);},generateAiReport(){throw Error('Should not fabricate a rated report');},
+      updateForestSnapshot(){},tryCloudSave(){}};
+    finish.call(state); assert.equal(state.totalTrees,2); assert.equal(state.deadTrees,1);
+    assert.equal(state.sent.payload.rewardLevel,L.PENDING); assert.equal(state.treeRecords[0].unconfirmedSeconds,20);
+  });
+  await test('Pausing during preparation cancels its countdown instead of starting later', () => {
+    let nextId=1;const timers=new Map();
+    const globals={FocusState:F,DetectionSignal:D,MessageCodec:M,
+      setInterval:fn=>{const id=nextId++;timers.set(id,fn);return id;},clearInterval:id=>timers.delete(id)};
+    const publish=pageMethod('ClientPage','publishTask',globals);
+    const pause=pageMethod('ClientPage','pauseTimer',globals);
+    const clear=pageMethod('ClientPage','clearPrepareTimer',globals);
+    const state={planMinutesText:'25',taskName:'task',isRunning:false,focusState:F.IDLE,timerId:-1,prepareTimerId:-1,currentSessionId:'',
+      prepareCameraForSession(){},stopCameraPreview(){},ttsService:{release(){}},dismissHealthWarning(){},enqueueSyncMessage(){},focusDetector:new S(),reminderService:new Reminders(),
+      startTimer(){throw Error('Cancelled preparation must not run');}};
+    state.clearPrepareTimer=()=>clear.call(state);state.pauseTimer=()=>pause.call(state);
+    publish.call(state);assert.equal(timers.size,1);pause.call(state);
+    assert.equal(timers.size,0);assert.equal(state.focusState,F.PAUSED);assert.equal(state.prepareSeconds,0);
+  });
+  await test('Finishing a client task stops camera sampling and the warning sound', () => {
+    const finish=pageMethod('ClientPage','finishTimer',{FocusState:F,clearInterval(){}});
+    let cameraStops=0,warningStops=0;
+    const state={isRunning:true,isCameraActive:true,timerId:1,clearPrepareTimer(){},
+      stopCameraPreview(){cameraStops++;},ttsService:{release(){}},dismissHealthWarning(){warningStops++;},updateStudyStateMessage(){}};
+    finish.call(state);assert.equal(state.isRunning,false);assert.equal(state.isCameraActive,false);
+    assert.equal(state.focusState,F.FINISHED);assert.equal(cameraStops,1);assert.equal(warningStops,1);
+  });
+  await test('Finished and paused server sessions cannot be restarted by arriving study-state packets', () => {
+    const receive=pageMethod('ServerPage','receiveStudyStateMessage',{MessageCodec:M,FocusState:F,systemDateTime:sdk.systemDateTime});
+    const state={isTaskReceived:true,currentSessionId:'session',lastSequence:0,isSessionRunning:false,
+      isSessionFinished:true,sessionPaused:true,remainSeconds:0,startSessionTimer(){throw Error('Must not restart');}};
+    receive.call(state,M.encodeStudyState('client','session',1,F.FOCUSED,60,false));assert.equal(state.remainSeconds,0);
+    state.isSessionFinished=false;state.remainSeconds=60;
+    receive.call(state,M.encodeStudyState('client','session',2,F.FOCUSED,55,false));assert.equal(state.isSessionRunning,false);
+  });
+  await test('Study-state rejects older sequence numbers and malformed messages', () => {
+    const receive=pageMethod('ServerPage','receiveStudyStateMessage',{MessageCodec:M,FocusState:F,systemDateTime:sdk.systemDateTime});
+    const state={isTaskReceived:true,isSessionFinished:false,currentSessionId:'session',lastSequence:10,remainSeconds:30,isSessionRunning:true};
+    receive.call(state,M.encodeStudyState('client','session',1,F.FOCUSED,600,false));
+    for(const text of ['{}','null','[]','{"type":"study_state"}'])receive.call(state,text);
+    assert.equal(state.remainSeconds,30);assert.equal(state.lastSequence,10);
+  });
+  await test('Duplicate session-start during reconnect preserves previous totals', () => {
+    const receive=pageMethod('ServerPage','receiveSessionStartMessage',{MessageCodec:M});
+    const state={isTaskReceived:true,currentSessionId:'session',isSessionFinished:false,focusedSeconds:120,totalTrees:2,
+      pauseSession(){throw Error('Duplicate start must not reset');}};
+    receive.call(state,M.encodeSessionStartWithId('client','session','task',1500,0));
+    assert.equal(state.focusedSeconds,120);assert.equal(state.totalTrees,2);
+  });
+  await test('Server reset sends a matching command before the old session ID is discarded', () => {
+    const command=pageMethod('ServerPage','sendServerCommand',{MessageCodec:M});
+    const state={isTaskReceived:true,isSessionFinished:false,currentSessionId:'session',
+      resetSession(){this.currentSessionId='';},sendSocketPacket(text){this.sent=JSON.parse(text);}};
+    command.call(state,'reset');assert.equal(state.currentSessionId,'');assert.equal(state.sent.payload.sessionId,'session');
+    assert.equal(state.sent.payload.command,'reset');
+  });
+  await test('Health warnings read their payload and ignore other sessions', () => {
+    const warning=pageMethod('ClientPage','handleHealthWarning',{MessageCodec:M});
+    const state={currentSessionId:'session',isRunning:true,playWarningSound(){this.sounded=true;}};
+    warning.call(state,M.encodeHealthWarning('server','old',50,10,'seed','dry','old warning'));assert.equal(state.sounded,undefined);
+    warning.call(state,M.encodeHealthWarning('server','session',50,10,'seed','dry','health at 50'));
+    assert.equal(state.healthWarningScore,50);assert.equal(state.healthWarningMessage,'health at 50');assert.equal(state.sounded,true);
+    const dismiss=pageMethod('ClientPage','dismissHealthWarning');state.warningSoundGeneration=0;
+    state.stopWarningSound=()=>{state.sounded=false;};dismiss.call(state);
+    assert.equal(state.sounded,false);assert.equal(state.showHealthWarning,false);assert.equal(state.warningSoundGeneration,1);
+  });
+  await test('A dormant tree is counted once, and displayed forest health never exceeds 100%', () => {
+    const {TreeMood}=load('TreeMood','model'),{TreeStage}=load('TreeStage','model');
+    const apply=pageMethod('ServerPage','applyState',{FocusState:F,TreeGrowthService:T,TreeMood,TreeStage,ServerPage:{MAX_GROWTH:300}});
+    const state={isDormant:true,growthScore:0,healthScore:0,dormantTrees:1,awaySeconds:0,abnormalCount:0,animFrame:0,bigTreeRecoveryFrame:-1};
+    for(let i=0;i<30;i++)apply.call(state,F.AWAY,1);assert.equal(state.dormantTrees,1);
+    const {ForestVisualService}=load('ForestVisualService');
+    assert(ForestVisualService.getForestVisualText(1,1,0,0,4).includes('100%'));
+    assert(!ForestVisualService.getForestVisualText(1,1,0,0,4).includes('500%'));
+  });
+  await test('Incomplete, invalid and unbounded wire payloads are rejected before page code', () => {
+    for(const decode of [M.decodeSessionStart,M.decodeStudyState,M.decodeSessionFinish,M.decodeRegister,
+      M.decodeRegisterAck,M.decodeSessionControl,M.decodeServerCommand,M.decodeHealthWarning]) {
+      for(const text of ['{}','null','[]','bad json',JSON.stringify({type:'study_state',payload:{}})])assert.equal(decode(text),null);
+    }
+    const valid=JSON.parse(M.encodeStudyState('client','session',1,F.FOCUSED,60,false));
+    valid.payload.remainSeconds=-1;assert.equal(M.decodeStudyState(JSON.stringify(valid)),null);
+    valid.payload.remainSeconds=60;valid.payload.sequence=1.2;assert.equal(M.decodeStudyState(JSON.stringify(valid)),null);
+  });
+  await test('Unpaired senders cannot start sessions, even with a syntactically valid packet', () => {
+    const {MessageType}=load('MessageType','model');
+    const receive=pageMethod('ServerPage','receiveSocketPacket',{MessageType,MessageCodec:M});
+    const state={pairedDeviceId:'',getPacketType:text=>JSON.parse(text).type,getControlAction:()=>'',
+      receiveSessionStartMessage(){this.started=true;}};
+    const message=M.encodeSessionStartWithId('client','session','task',60,0);
+    receive.call(state,message);assert.equal(state.started,undefined);
+    state.pairedDeviceId='another-client';receive.call(state,message);assert.equal(state.started,undefined);
+    state.pairedDeviceId='client';receive.call(state,message);assert.equal(state.started,true);
+  });
+  await test('Offline study-state messages coalesce and the queue stays bounded', () => {
+    const {MessageType}=load('MessageType','model');
+    const enqueue=pageMethod('ClientPage','enqueueSyncMessage',{MessageType});
+    const state={outboundQueue:[],getPacketType:text=>JSON.parse(text).type,flushOutboundQueue(){}};
+    enqueue.call(state,M.encodeSessionStartWithId('client','session','task',1500,0));
+    for(let i=1;i<=1000;i++)enqueue.call(state,M.encodeStudyState('client','session',i,F.IDLE,100,false));
+    assert.equal(state.outboundQueue.length,2);assert.equal(JSON.parse(state.outboundQueue[1]).payload.sequence,1000);
+    for(let i=0;i<200;i++)enqueue.call(state,M.encodeSessionControl('client','session','pause',100));
+    assert(state.outboundQueue.length<=128);
+  });
+  await test('Queued sends remain ordered and a failed send remains queued for retry', async () => {
+    const {ConnectionState:C}=load('ConnectionState','model');
+    const flushQueue=pageMethod('ClientPage','flushOutboundQueue',{ConnectionState:C});
+    const state={syncSending:false,pageActive:true,connectionState:C.CONNECTED,outboundQueue:['a','b'],syncSentCount:0,
+      scheduleReconnect(){this.retry=true;},tcpTransport:{sendFromClient:async text=>{state.sent.push(text);return text!=='b';}},sent:[]};
+    await flushQueue.call(state);assert.deepEqual(state.sent,['a','b']);assert.deepEqual(state.outboundQueue,['b']);
+    assert.equal(state.connectionState,C.DISCONNECTED);assert.equal(state.retry,true);assert.equal(state.syncSending,false);
+  });
+  await test('TCP frames preserve Chinese text when a UTF-8 character is split across packets', () => {
+    const {TcpLanTransport}=load('TcpLanTransport','sync');const tcp=new TcpLanTransport();
+    const bytes=Buffer.from('{"task":"数学"}\n','utf8');const split=bytes.indexOf(0xe6)+1;const received=[];
+    const first=tcp.consumeFrames(new Uint8Array(0),Uint8Array.from(bytes.subarray(0,split)).buffer,text=>received.push(text));
+    assert.equal(received.length,0);
+    const remaining=tcp.consumeFrames(first,Uint8Array.from(bytes.subarray(split)).buffer,text=>received.push(text));
+    assert.equal(JSON.parse(received[0]).task,'数学');assert.equal(remaining.length,0);
+    assert.equal(tcp.consumeFrames(new Uint8Array(0),new ArrayBuffer(65537),()=>{}).length,0);
+  });
+  await test('Forest snapshots persist locally and malformed snapshots cannot replace records', async () => {
+    const {ForestLocalStore}=load('ForestLocalStore','storage'),{ForestStoreCodec}=load('ForestStoreCodec','storage');
+    const forest={totalTrees:1,healthyTrees:1,witheredTrees:0,deadTrees:0,dormantTrees:0,totalFocusedSeconds:300};
+    const text=ForestStoreCodec.encode(forest,[]);assert.equal(await ForestLocalStore.save({},text),true);
+    assert.equal(ForestLocalStore.load({}).forestState.totalTrees,1);assert(preferenceFlushes>0);
+    for(const bad of ['{}','null','[]',JSON.stringify({forestState:forest,records:[null],updatedAt:1})]) {
+      assert.equal(ForestStoreCodec.decode(bad),null);assert.equal(await ForestLocalStore.save({},bad),false);
+    }
+    assert.equal(ForestLocalStore.load({}).forestState.totalTrees,1);
+  });
+  await test('Cloud failures release HTTP resources without changing local history', async () => {
+    const {CloudSyncService}=load('CloudSyncService');reply=async()=>{throw Error('offline');};const before=destroyed;
+    assert.equal(await CloudSyncService.checkConnection(),false);assert.equal(await CloudSyncService.loadFromCloud('test'),null);
+    assert.equal(destroyed,before+2);assert.equal(preferenceValues.has('snapshot'),true);
+  });
+  await test('One chat input appears once in the request history', async () => {
+    reply=async()=>({responseCode:200,result:JSON.stringify({choices:[{message:{content:'answer'}}]})});
+    const {ClientAiService}=load('ClientAiService');
+    assert.equal(await ClientAiService.chat('hello',[{role:'user',content:'hello'}]),'answer');
+    const body=JSON.parse(requests.at(-1).options.extraData);
+    assert.equal(body.messages.filter(row=>row.role==='user'&&row.content==='hello').length,1);
+  });
+  await test('Photo profiles match the JPEG pipeline and the first preview profile is evaluated', () => {
+    const camera=new Camera();
+    const jpeg={format:2000,size:{width:640,height:480}},yuv={format:1003,size:{width:640,height:480}};
+    assert.equal(camera.pickPhotoProfile([yuv,jpeg]),jpeg);assert.throws(()=>camera.pickPhotoProfile([yuv]));
+    assert.equal(camera.pickProfile([jpeg,{format:2000,size:{width:1920,height:1080}}]),jpeg);
+  });
+  await test('TTS plays returned PCM on the device and handles partial audio writes', async () => {
+    const {TtsHttpService}=load('TtsHttpService');const tts=new TtsHttpService();tts.setServerUrl('http://local-test.invalid');
+    audioEvents.length=0;const pcm=Buffer.from([0,1,2,3,4,5,6,7]);
+    reply=async()=>({responseCode:200,result:JSON.stringify({code:0,pcm:pcm.toString('base64')})});
+    assert.equal(await tts.speak('test'),true);
+    assert.equal(audioEvents[0].options.streamInfo.samplingRate,24000);
+    assert.deepEqual(audioEvents.filter(row=>row.event==='write').flatMap(row=>row.bytes),[...pcm]);
+    assert(audioEvents.some(row=>row.event==='drain'));assert.equal(audioEvents.at(-1).event,'release');
+  });
+  await test('TTS rejects service errors instead of reporting a silent success', async () => {
+    const {TtsHttpService}=load('TtsHttpService');const tts=new TtsHttpService();tts.setServerUrl('http://local-test.invalid');
+    audioEvents.length=0;reply=async()=>({responseCode:200,result:JSON.stringify({code:-1,message:'unavailable'})});
+    assert.equal(await tts.speak('test'),false);assert.equal(audioEvents.length,0);
+  });
+  await test('An old photo completing after camera shutdown cannot trigger another vision request', async () => {
+    const camera=new Camera();let resolvePhoto,calls=0;
+    camera.aiAnalyzer={reset(){},setLastJpegBase64(){calls++;},tryTriggerAi(){calls++;},getLastVerdict(){return null;}};
+    camera.frameAnalyzer={reset(){}};
+    const work=camera.doAnalyzeH({size:{width:1,height:1},getComponent:()=>new Promise(resolve=>{resolvePhoto=resolve;})});
+    const stopped=camera.stopPreview();resolvePhoto({byteBuffer:new ArrayBuffer(4)});
+    assert.equal(await work,false);await stopped;assert.equal(calls,0);
+  });
+  await test('A queued camera startup is cancelled when the task stops before hardware initialization', async () => {
+    const camera=new Camera();const starting=camera.startPreview({},'surface');const stopping=camera.stopPreview();
+    assert.equal(await starting,'cancelled');await stopping;assert.equal(camera.photoTimerId,-1);
+  });
+  await test('Dismissing a warning during renderer creation cannot start a late alarm', async () => {
+    const previous=audioSdk.audio.createAudioRenderer;let resolveRenderer,releases=0;
+    audioSdk.audio.createAudioRenderer=()=>new Promise(resolve=>{resolveRenderer=resolve;});
+    const play=pageMethod('ClientPage','playWarningSound',{audio:audioSdk.audio});
+    const dismiss=pageMethod('ClientPage','dismissHealthWarning');
+    const state={warningSoundGeneration:0,showHealthWarning:true,warningAudioRenderer:null,stopWarningSound:async()=>{}};
+    const work=play.call(state);await flush();dismiss.call(state);
+    resolveRenderer({release:async()=>{releases++;},start:async()=>{throw Error('Late alarm must not start');}});
+    await work;audioSdk.audio.createAudioRenderer=previous;
+    assert.equal(releases,1);assert.equal(state.warningAudioRenderer,null);
+  });
+  await test('Releasing TTS during a pending HTTP response prevents late playback', async () => {
+    const {TtsHttpService}=load('TtsHttpService');const tts=new TtsHttpService();tts.setServerUrl('http://local-test.invalid');
+    let resolveReply;audioEvents.length=0;reply=()=>new Promise(resolve=>{resolveReply=resolve;});
+    const work=tts.speak('test');await tts.release();
+    resolveReply({responseCode:200,result:JSON.stringify({code:0,pcm:Buffer.from([0,1]).toString('base64')})});
+    assert.equal(await work,false);assert.equal(audioEvents.length,0);
+  });
+  await test('A delayed cloud load cannot overwrite a task that started while the request was pending', async () => {
+    const {ForestLocalStore}=load('ForestLocalStore','storage');let resolveConnection,cloudLoads=0;
+    const loadCloud=pageMethod('ServerPage','tryCloudLoad',{ForestLocalStore,
+      CloudSyncService:{checkConnection:()=>new Promise(resolve=>{resolveConnection=resolve;}),loadFromCloud:async()=>{cloudLoads++;return null;}}});
+    const state={abilityContext:{},forestRevision:0,isTaskReceived:false,
+      applyForestSnapshot(snapshot){this.totalTrees=snapshot.forestState.totalTrees;this.forestRevision++;}};
+    const work=loadCloud.call(state);state.isTaskReceived=true;state.totalTrees=3;resolveConnection(true);await work;
+    assert.equal(state.totalTrees,3);assert.equal(cloudLoads,0);
+  });
+  await test('An old AI reminder is discarded when the task changes or its state recovers', async () => {
+    let resolveReminder;
+    const remind=pageMethod('ClientPage','generateAiReminder',{ClientAiService:{generateReminder:()=>new Promise(resolve=>{resolveReminder=resolve;})}});
+    const state={currentSessionId:'session',focusState:F.DISTRACTED,reminderGeneration:0,pageActive:true,isRunning:true,totalSeconds:1500,remainSeconds:1400,
+      reminderText:'',playAiReminder(){throw Error('Recovered state must not play an old reminder');}};
+    const work=remind.call(state);state.focusState=F.FOCUSED;resolveReminder('Please focus');await work;assert.equal(state.reminderText,'');
+  });
+  const liveFixturePath=path.join(root,'tests/fixtures/deepseek_responses.json');
+  if (fs.existsSync(liveFixturePath)) await test('Authorized live responses pass the app parser without treating an empty camera as learning', () => {
+    const fixtures=JSON.parse(fs.readFileSync(liveFixturePath,'utf8'));
+    const phone=fixtures.find(row=>row.case==='single_phone'); const empty=fixtures.find(row=>row.case==='empty_camera');
+    assert.equal(phone.status,200); assert.equal(empty.status,200);
+    assert.equal(P.parse(phone.content,1).signal,D.DISTRACTED);
+    assert.equal(P.parse(empty.content,2).signal,D.UNKNOWN);
+  });
+  const output={tests:results,scope:'Actual ArkTS service logic with mocked SDK/network; actual page methods extracted without ArkUI rendering.'};
+  fs.mkdirSync(path.join(root,'test-results'),{recursive:true});
+  fs.writeFileSync(path.join(root,'test-results/vision_fix_checks.json'),JSON.stringify(output,null,2));
+  console.log(JSON.stringify({passed:results.filter(r=>r.passed).length,total:results.length,failures:results.filter(r=>!r.passed)},null,2));
+  if(results.some(r=>!r.passed)) process.exitCode=1;
+})();

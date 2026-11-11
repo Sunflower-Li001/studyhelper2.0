@@ -1,0 +1,117 @@
+# StudyHelper4
+
+基于 HarmonyOS / ArkTS 的双端专注学习助手，面向单人桌面学习。客户端定期采集 JPEG，使用 DeepSeek 视觉接口判断可见行为，并通过局域网 TCP 与森林终端协作；证据不足时显示待确认、冻结成长。可选 Python 服务提供语音能力，Node.js 服务提供森林快照云同步。原 YOLO 服务保留作对照实验，当前应用不再调用它进行状态判断。
+
+2026-11-10 的视觉链路、验证记录和板端复测步骤见 [单人学习视觉链路调整](docs/单人学习视觉链路调整_20261110.md)。
+
+同日会话控制、断线恢复、森林本地保存及语音播放修复见 [稳定性修复记录](docs/稳定性修复记录_20261110.md)。当前 45 项逻辑回归检查及完整构建通过，真实摄像头、音频和双端联动留待上板验收。
+
+## 目录
+
+```text
+AppScope/                         应用级配置与图标资源
+entry/                            HarmonyOS ArkTS HAP 模块
+  src/main/ets/                   页面、服务、TCP 协议与数据模型
+  src/main/resources/             ArkTS 应用资源
+cloud-server/                     Node.js 云同步服务（端口 8081）
+detect_server.py                  本地 YOLO 检测服务（端口 8090）
+detect_server_onnx.py             轻量 ONNX 检测服务（端口 8090）
+stt_server.py                     Vosk 语音识别 / Edge TTS 服务（端口 8080）
+model/                            Vosk 模型说明及许可（需从 VR 资源解压）
+best.onnx                         YOLO 检测模型
+requirements.txt                  Python 服务依赖
+```
+
+## 环境要求
+
+- DevEco Studio：安装能够使用 HarmonyOS SDK API 17 的版本。项目目标 SDK 为 `5.0.5(17)`，兼容 SDK 为 `5.0.0(12)`。
+- HarmonyOS / OpenHarmony SDK：在 DevEco Studio 中安装与上述 API 版本匹配的 SDK；Hvigor 与 `@ohos/hvigor-ohos-plugin` 由该开发环境提供。
+- ohpm：使用 DevEco Studio 配套的 ohpm。根目录 `oh-package.json5` 与 `oh-package-lock.json5` 已锁定 `@ohos/hypium` 和 `@ohos/hamock`。
+- Node.js：18 或更高版本，用于 `cloud-server/`。
+- Python：3.9 或更高版本。Python 服务依赖见 `requirements.txt`。
+
+## 首次 clone 后初始化
+
+在仓库根目录执行以下操作。Windows PowerShell：
+
+```powershell
+Copy-Item entry/src/main/ets/service/LocalAiConfig.example.ets entry/src/main/ets/service/LocalAiConfig.ets
+Copy-Item entry/src/main/ets/service/LocalDeploymentConfig.example.ets entry/src/main/ets/service/LocalDeploymentConfig.ets
+Copy-Item build-profile.json5.example build-profile.json5
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+ohpm install
+```
+
+macOS / Linux 的复制命令为：
+
+```bash
+cp entry/src/main/ets/service/LocalAiConfig.example.ets entry/src/main/ets/service/LocalAiConfig.ets
+cp entry/src/main/ets/service/LocalDeploymentConfig.example.ets entry/src/main/ets/service/LocalDeploymentConfig.ets
+cp build-profile.json5.example build-profile.json5
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+ohpm install
+```
+
+### 本地配置
+
+1. 编辑 `entry/src/main/ets/service/LocalAiConfig.ets`，将 `YOUR_API_KEY_HERE` 替换为自己的 DeepSeek API key。该文件不提交。视觉请求使用支持图片输入的 `deepseek-flash`，每次上传一张当前 JPEG；开发板需能通过 HTTPS 访问 DeepSeek。文字问答仍使用原配置。
+2. 编辑 `entry/src/main/ets/service/LocalDeploymentConfig.ets`：
+   - 本地直连 Python 服务时，使用可被开发板访问的主机 IP：`CLOUD_HOST` 为 `http://<host>:8081`，`DETECT_SERVER_URL` 为 `http://<host>:8090`，`DEFAULT_STT_ADDRESS` 为 `<host>`，`DEFAULT_STT_PORT` 为 `8080`。
+   - 通过 nginx 网关部署时，云同步和检测地址可使用网关端口；同时把 `DEFAULT_STT_PORT` 设为网关映射的语音端口。
+   - `DEFAULT_LAN_SERVER_ADDRESS` 是运行 Server 角色开发板的局域网 IP；客户端界面也可在运行时修改它。
+3. 编辑根目录 `build-profile.json5`。模板保留 API 版本、模块和构建模式，但 `certpath`、`profile`、`storeFile` 是本机签名材料路径，`keyAlias`、`keyPassword`、`storePassword` 是本机签名信息。请在 DevEco Studio 创建/选择自己的 debug signing config，并把生成的值写入该文件。
+
+## HarmonyOS 构建
+
+1. 在 DevEco Studio 打开仓库根目录。
+2. 确认 SDK、签名配置和 ohpm 依赖已完成；如 IDE 提示同步依赖，允许其使用根目录锁文件安装。
+3. 使用 DevEco Studio 的 Build 操作构建默认 HAP。
+4. 成功产物位于 `entry/build/default/outputs/default/entry-default-signed.hap`，可用 DevEco Studio / HDC 安装到目标设备。
+
+## 服务启动
+
+先激活 Python 虚拟环境。`detect_server.py` 与 `detect_server_onnx.py` 都监听 8090，二选一启动。
+
+```powershell
+# 终端 1：语音服务
+python stt_server.py
+
+# 终端 2：本地 YOLO 服务（依赖 ultralytics）
+python detect_server.py
+
+# 或终端 2：轻量 ONNX 服务（依赖 onnxruntime）
+python detect_server_onnx.py
+
+# 终端 3：云同步服务
+Set-Location cloud-server
+npm install
+npm start
+```
+
+Windows 下，在已激活 Python 环境且 `node` 在 PATH 中时，也可从仓库根目录运行 `start_services.bat`。它启动 `stt_server.py`、`cloud-server/server.js` 与 `detect_server.py`。
+
+## 推荐启动顺序
+
+1. 完成本地配置、Python 依赖和 ohpm 安装。
+2. 启动 Node.js 云同步服务（8081）。
+3. 启动语音服务（8080）。
+4. 视觉判断直接使用 DeepSeek，无需启动 8090；仅运行旧模型对照时启动 YOLO 服务。
+5. 在 DevEco Studio 构建并安装 HAP。
+6. 确保开发板能访问 `LocalDeploymentConfig.ets` 中配置的主机和端口，再在应用内完成 LAN 配对。
+
+## 常见问题
+
+- `err_missing_ai_api_key`：检查 `LocalAiConfig.ets` 是否已从模板复制并填写 key。
+- ArkTS 提示找不到 `LocalAiConfig` 或 `LocalDeploymentConfig`：说明未完成首次 clone 的复制步骤。
+- 签名或 SDK 错误：不要提交自己的签名文件；检查 `build-profile.json5` 是否使用了本机 DevEco Studio 生成的签名材料。
+- 语音/检测服务无法访问：开发板不能访问 PC 的 `localhost`；请填写 PC 或服务器的可达 IP，并检查 8080、8081、8090（或 nginx 网关端口）和防火墙。
+- 检测端口占用：不要同时启动两个检测脚本。
+- ASR 未加载：按 [模型说明](model/README.md) 从 `../web-vr/public/voice/` 解压同一份 Vosk 模型，确认 `model/am/final.mdl` 存在。
+
+## 不提交的本地内容
+
+`.gitignore` 会排除 `LocalAiConfig.ets`、`LocalDeploymentConfig.ets`、`build-profile.json5`、`local.properties`、签名证书/keystore、缓存、构建产物、Python 虚拟环境、依赖目录和运行数据。只提交对应的 `*.example.ets` 和 `build-profile.json5.example` 模板，绝不提交真实 key、证书、密码、服务器地址或本机 SDK 路径。

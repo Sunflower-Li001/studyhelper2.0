@@ -1,0 +1,9 @@
+# Preserve binary resources, including PDF schematics with text-like contents.
+*.pdf binary
+*.epro2 binary
+*.onnx binary
+*.gz binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.hdr binary

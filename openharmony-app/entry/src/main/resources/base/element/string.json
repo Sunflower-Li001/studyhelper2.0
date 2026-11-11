@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "module description"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "description"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "鸿芯智学"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Camera is used for local study focus preview and attention state sensing."
+    },
+    {
+      "name": "StudyInputMethod_desc",
+      "value": "Study Input Method"
+    },
+    {
+      "name": "microphone_permission_reason",
+      "value": "Microphone is used for voice input in AI chat."
+    }
+  ]
+}
