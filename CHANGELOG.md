@@ -2,6 +2,23 @@
 
 记录功能阶段、提交时间、验证范围及待验收事项，具体改动可通过 GitHub 提交历史核对。
 
+## v2.0.0-alpha.2 · 工程接入版
+
+2026-11-12：完成无需开发板的软件工作，保留云端视觉默认路径。新增本地 RKNN 工程接口不代表已经在 NPU 上运行；没有训练新权重。
+
+| 功能阶段 | 实际提交 |
+| --- | --- |
+| ArkTS/Native 异步 RKNN 接入、生命周期及 CPU 测试夹具 | [`72a0018`](https://github.com/Sunflower-Li001/studyhelper2.0/commit/72a0018) |
+| 真实本机 MQTT 联调、快照鉴权、语音校验、统一 CPU 判定与启动工具 | [`9a5b0b1`](https://github.com/Sunflower-Li001/studyhelper2.0/commit/9a5b0b1) |
+
+- 本地模型缺失、输出异常、低置信度或多个检测结果统一为待确认，防止无检测默认专注；相机 RGBA/stride、取消和资源清理有回归覆盖。
+- 旧 YOLO 两个调试入口共用 ONNX 实现，移除不必要的 PyTorch/ultralytics 依赖。
+- 云快照增加令牌、字段白名单、请求限制、原子保存与保留数量；Node 旧语音入口不再生成虚假文字。
+- Python ASR 校验 16kHz/单声道/16位 WAV，TTS 空音频返回失败，取消服务器自动播放。
+- 统一服务启动及退出；增加一键固件编译脚本，排除新生成的 Keil 构建产物。
+- 本地 105 项软件回归通过；Linux CI 另含 5 项 Node-API 测试与 C++ 内存检查。鸿蒙 HAP、三套固件和网页构建通过；实际 Vosk 静音识别和 ONNX 空白帧 HTTP 推理通过。
+- [本次独立 CI](https://github.com/Sunflower-Li001/studyhelper2.0/actions/runs/43237763088) · [详细验证范围](docs/VALIDATION_20261112.md) · [上板接入说明](docs/LOCAL_YOLO.md)。
+
 ## v2.0.0-alpha.1 · 软件联调版
 
 2026-11-12：完成以下软件阶段并建立版本标签。GitHub Actions [首次运行](https://github.com/Sunflower-Li001/studyhelper2.0/actions/runs/43174054406) 全部成功；本地鸿蒙编译、打包签名和浏览器演示检查通过。开发板 NPU、摄像头、LoRa 与负载实测仍待完成。
