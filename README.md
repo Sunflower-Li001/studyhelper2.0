@@ -4,7 +4,7 @@
 
 基于鸿蒙学习终端、LoRa 环境节点和手机 VR 的学习陪伴系统。目标是把单人学习任务、桌面环境反馈与森林成长连接起来，让学习成果可见、环境调节有据可依。
 
-当前版本：**v2.0.0-alpha.1 软件联调版**。[版本记录](CHANGELOG.md) · [GitHub 实际检查结果](https://github.com/Sunflower-Li001/studyhelper2.0/actions/runs/43174054406)
+当前版本：**v2.0.0-alpha.2 工程接入版**。[版本记录](CHANGELOG.md) · [GitHub 实际检查结果](https://github.com/Sunflower-Li001/studyhelper2.0/actions/runs/43237763088)
 
 此仓库汇集 StudyHelper 与云联智控的源码、资源和硬件设计，作为 2.0 开发基线。现已接入鸿蒙森林端的环境桥接、休息模式和网页森林同步，并提供无硬件的软件联调演示。真实摄像头、NPU 与 LoRa 负载仍待上板验收。
 
@@ -18,7 +18,7 @@
 | [hardware](hardware/) | 三块板的原理图与嘉立创工程 | 网关板、采集板、执行板硬件资料 |
 | [deploy](deploy/) | Nginx HTTPS 与 MQTT WebSocket 代理配置 | 网页与消息服务部署参考 |
 
-鸿蒙应用当前使用 DeepSeek 视觉接口观察可见行为，帧差用于辅助采样，原 YOLO 服务保留作对照。双端通信使用局域网 TCP；LoRa 节点采用 STM32 HAL 固件。当前实现没有端侧 NPU 推理或 OpenHarmony 分布式软总线接入。
+鸿蒙应用当前使用 DeepSeek 视觉接口观察可见行为，帧差用于辅助采样，原 YOLO 服务保留作对照。双端通信使用局域网 TCP；LoRa 节点采用 STM32 HAL 固件。本地 RKNN 的 ArkTS/Native 接口、预处理、推理调用及清理已经接入，默认仍用云端；真实 NPU 推理待上板。OpenHarmony 分布式软总线尚未接入。
 
 ## 鸿蒙应用
 
@@ -38,7 +38,11 @@ ohpm install
 
 - 森林快照：在 `cloud-server` 中执行 `npm ci`、`npm start`，默认端口 8081。
 - 语音识别与合成：安装 `requirements.txt` 中的 Python 依赖，准备 Vosk 模型后执行 `python stt_server.py`，默认端口 8080。模型准备见 [模型说明](openharmony-app/model/README.md)。
-- YOLO 对照实验：`detect_server.py` 与 `detect_server_onnx.py` 使用 8090 端口，二选一。当前学习状态判断不依赖此服务；`best.onnx` 为原项目模型，PyTorch 权重未打包。
+- YOLO 对照实验：`detect_server.py` 为 `detect_server_onnx.py` 的兼容入口，共用 ONNX CPU 实现，端口 8090，二选一。当前学习状态判断不依赖此服务；空检测、低分或多个结果为 unknown。`best.onnx` 为原项目模型，PyTorch 权重未打包。
+
+统一启动：先按模型说明准备 Vosk，在根目录执行 `node scripts/start-services.cjs --check`，再执行 `node scripts/start-services.cjs`；仅需 CPU 模型对照时加 `--with-yolo`。Ctrl+C 停止全部子服务。开发板接入前按 [应用说明](openharmony-app/README.md) 配置可达的局域网监听地址。
+
+[本地 YOLO 工程配置与验收](docs/LOCAL_YOLO.md)
 
 ## VR 网页
 
@@ -92,7 +96,9 @@ node --test web-vr/tests/*.test.mjs
 node --test openharmony-app/cloud-server/tests/*.test.cjs
 ```
 
-鸿蒙逻辑回归包含 51 项检查，SDK、相机、网络、音频和存储使用模拟实现；网页包含 13 项检查，桥接与联调包含 15 项检查，模型准备工具包含 8 项检查。合计 87 项自动检查。实物摄像头、双板协作及真实外设联动仍需上板验收。固件导出时已核对 Keil 工程内全部源文件和包含目录存在。
+本机软件回归共 105 项：55 项鸿蒙逻辑、20 项桥接/快照/实际本机 MQTT 联调、13 项网页逻辑、17 项模型和语音服务检查。Linux CI 另运行 5 项真实 Node-API 异步测试，以及 C++ AddressSanitizer/UBSan 验证程序，共 110 项计数检查。测试 SDK 和设备替身的范围见验证记录。
+
+鸿蒙 HAP 已完成 arm64-v8a/x86_64 Native 编译、打包与本机签名。三套 STM32 固件使用本机 Keil ARMCC 5.06 编译，均 0 错误、0 警告；复现命令为 `./scripts/build-firmware.ps1`，可用 `-KeilPath` 指定工具路径。生成文件不提交 Git。实物摄像头、双板协作、NPU 与外设动作仍需验收。
 
 一键软件回归：`node scripts/verify-software.cjs`。执行前安装网页/桥接 npm 依赖及 `ai/requirements.txt`；检查不调用付费 AI，不向实物发送控制命令。
 
