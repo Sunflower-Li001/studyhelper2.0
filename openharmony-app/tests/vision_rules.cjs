@@ -15,7 +15,8 @@ const http = {RequestMethod: {POST: 'POST', GET: 'GET'}, HttpDataType:{STRING:0,
   request: async (url, options) => { requests.push({url, options}); return reply(); },
   destroy: () => { destroyed++; }
 })};
-const imageKit = {image: {ComponentType: {JPEG: 1}, createImageSource: () => ({
+const localNative = {initialize:async()=>'{"initialized":true}',infer:async()=>'{"backend":"rknn","elapsedMs":1,"detections":[]}',release:async()=>'{"released":true}',status:()=>'{"initialized":false}'};
+const imageKit = {image: {ComponentType: {JPEG: 1}, PixelMapFormat:{RGBA_8888:3}, createImageSource: () => ({
   createPixelMap: async () => ({getPixelBytesNumber: () => 4, readPixelsToBuffer: async () => {}, release: async () => {}}),
   release: async () => {}
 })}};
@@ -38,18 +39,19 @@ const audioSdk={audio:{AudioSamplingRate:{SAMPLE_RATE_24000:24000,SAMPLE_RATE_44
 }};
 require.extensions['.ets'] = (module, filename) => {
   let source = fs.readFileSync(filename, 'utf8');
-  const names = [...source.matchAll(/export\s+(?:class|enum)\s+(\w+)/g)].map(m => m[1]);
+  const names = [...source.matchAll(/export\s+(?:class|enum|const)\s+(\w+)/g)].map(m => m[1]);
   source = source.replace(/import\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"];?/g,
     (_, names, target) => `const {${names.replace(/\bas\s+/g, ': ')}}=require('${target}');`);
   source = source.replace(/import\s+(\w+)\s+from\s+['"]([^'"]+)['"];?/g,
     (_, name, target) => `const ${name}=require('${target}');`);
-  source = source.replace(/export\s+(class|enum)\s/g, '$1 ');
+  source = source.replace(/export\s+(class|enum|const)\s/g, '$1 ');
   const originalRequire = module.require.bind(module);
   module.require = target => {
     if (target === '@kit.BasicServicesKit') return sdk;
     if (target === '@ohos.net.http') return http;
+    if (target === 'libstudy_yolo.so') return localNative;
     if (target === './LocalAiConfig') return {DEEPSEEK_API_KEY: 'test-key-not-a-real-secret'};
-    if (target === './LocalBridgeConfig') return {BRIDGE_ENABLED:true,BRIDGE_URL:'http://bridge-test.invalid',BRIDGE_ROOM:'studio-01',BRIDGE_TOKEN:'mock-bridge-token-for-tests'};
+    if (target === './LocalBridgeConfig') return {BRIDGE_ENABLED:true,BRIDGE_URL:'http://bridge-test.invalid',BRIDGE_ROOM:'studio-01',BRIDGE_TOKEN:'mock-bridge-token-for-tests',CLOUD_API_TOKEN:''};
     if (target === '@kit.ImageKit') return imageKit;
     if (target === '@kit.CameraKit') return {camera:{CameraFormat:{CAMERA_FORMAT_JPEG:2000,CAMERA_FORMAT_YUV_420_SP:1003}}};
     if (target === '@kit.AbilityKit' || target === '@ohos.net.socket') return {};
@@ -465,6 +467,29 @@ function pageMethod(file, name, globals = {}) {
     const state={bridgeReady:true,bridgeControlBusy:false,bridgeUiGeneration:1,bridgePageActive:true,bridgeText:'current',studyBridge:{control:()=>new Promise((_,bad)=>{reject=bad;})}};
     const work=control.call(state,'led',false);state.bridgeUiGeneration=3;state.bridgeControlBusy=false;reject(new Error('old request'));await work;
     assert.equal(state.bridgeText,'current');assert.equal(state.bridgeControlBusy,false);
+  });
+  await test('Local seven-class detections never grant learning for an empty, ambiguous or teacher frame', () => {
+    const {LocalYoloAnalyzer:Y}=load('LocalYoloAnalyzer');
+    const result=(detections,changes={})=>JSON.stringify({backend:'rknn',elapsedMs:1,detections,...changes});
+    const phone={classId:2,score:.9,box:[10,10,20,20]};
+    assert.equal(Y.verdict(result([phone]),1).signal,D.DISTRACTED);
+    for(const detections of [[],[phone,phone],[{...phone,classId:0}],[{...phone,score:.4}],[{...phone,classId:99}],[{...phone,box:[20,10,10,20]}]]){
+      assert.equal(Y.verdict(result(detections),2).signal,D.UNKNOWN);
+    }
+    assert.equal(Y.verdict(result([phone],{backend:'cpu'}),2).signal,D.UNKNOWN);
+  });
+  await test('A missing local runtime/model produces unknown evidence without calling cloud AI', async () => {
+    const {LocalYoloAnalyzer:Y}=load('LocalYoloAnalyzer');const local=new Y();requests=[];
+    const verdict=await local.analyze('not-used',123);assert.equal(verdict.signal,D.UNKNOWN);assert.equal(requests.length,0);
+  });
+  await test('Cancelling while model bytes are loading prevents late native initialization', async () => {
+    const {LocalYoloAnalyzer:Y}=load('LocalYoloAnalyzer');const local=new Y();let resolveModel,initializations=0;
+    const original=localNative.initialize;localNative.initialize=async()=>{initializations++;return '{}';};
+    try{
+      local.configure({resourceManager:{getRawFileContent:()=>new Promise(resolve=>{resolveModel=resolve;})}});
+      const work=local.analyze('not-used',123);local.reset();resolveModel(new Uint8Array([1]));
+      assert.equal((await work).signal,D.UNKNOWN);assert.equal(initializations,0);
+    }finally{localNative.initialize=original;}
   });
   const liveFixturePath=path.join(root,'tests/fixtures/deepseek_responses.json');
   if (fs.existsSync(liveFixturePath)) await test('Authorized live responses pass the app parser without treating an empty camera as learning', () => {
