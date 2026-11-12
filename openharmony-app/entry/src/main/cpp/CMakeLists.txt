@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.5.0)
+project(study_yolo LANGUAGES CXX)
+add_library(study_yolo SHARED napi_init.cpp vision_core.cpp rknn_backend.cpp)
+target_compile_features(study_yolo PRIVATE cxx_std_17)
+target_compile_options(study_yolo PRIVATE -Wall -Wextra -fexceptions)
+set_target_properties(study_yolo PROPERTIES CXX_EXTENSIONS OFF)
+target_include_directories(study_yolo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(study_yolo PRIVATE libace_napi.z.so dl)

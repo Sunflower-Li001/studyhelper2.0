@@ -76,6 +76,7 @@ export class CameraPreviewService {
     this.detectionCallback = detectionCallback ?? null;
     this.frameAnalyzer.reset();
     this.aiAnalyzer.reset();
+    this.aiAnalyzer.configure(context);
 
     let cameraManager: camera.CameraManager;
     let cameras: camera.CameraDevice[];
