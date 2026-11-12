@@ -2,15 +2,15 @@
 
 基于鸿蒙学习终端、LoRa 环境节点和手机 VR 的学习陪伴系统。目标是把单人学习任务、桌面环境反馈与森林成长连接起来，让学习成果可见、环境调节有据可依。
 
-此仓库汇集 StudyHelper 与云联智控的源码、资源和硬件设计，作为 2.0 开发基线。两套项目各自已有功能；鸿蒙森林端与 LoRa、VR 之间的业务联动尚未实现。
+此仓库汇集 StudyHelper 与云联智控的源码、资源和硬件设计，作为 2.0 开发基线。现已接入鸿蒙森林端的环境桥接、休息模式和网页森林同步，并提供无硬件的软件联调演示。真实摄像头、NPU 与 LoRa 负载仍待上板验收。
 
 ## 目录与现有能力
 
 | 目录 | 内容 | 当前能力 |
 | --- | --- | --- |
-| [openharmony-app](openharmony-app/) | ArkTS/ArkUI 应用、Python 语音、Node.js 森林快照服务 | 单人学习观察、双端任务协同、森林成长、本地保存、云同步 |
+| [openharmony-app](openharmony-app/) | ArkTS/ArkUI 应用、Python 语音、Node.js 森林快照服务 | 单人学习观察、双端任务协同、森林成长、环境桥接、休息模式、本地保存与云同步 |
 | [iot-firmware](iot-firmware/) | 三套 STM32 Keil 工程及必要 HAL/CMSIS 源码 | LoRa 采集、MQTT 网关、灯/风扇/水泵控制、状态回传和本地保护 |
-| [web-vr](web-vr/) | React/Three.js 网页、手机双目 VR、离线语音资源 | 三维温室、环境与设备面板、VR 视角同步、语音控制 |
+| [web-vr](web-vr/) | React/Three.js 网页、手机双目 VR、离线语音资源 | 三维学习森林与温室切换、森林/环境同步、设备面板、VR 视角同步与语音控制 |
 | [hardware](hardware/) | 三块板的原理图与嘉立创工程 | 网关板、采集板、执行板硬件资料 |
 | [deploy](deploy/) | Nginx HTTPS 与 MQTT WebSocket 代理配置 | 网页与消息服务部署参考 |
 
@@ -24,6 +24,7 @@
 Copy-Item build-profile.json5.example build-profile.json5
 Copy-Item entry/src/main/ets/service/LocalAiConfig.example.ets entry/src/main/ets/service/LocalAiConfig.ets
 Copy-Item entry/src/main/ets/service/LocalDeploymentConfig.example.ets entry/src/main/ets/service/LocalDeploymentConfig.ets
+Copy-Item entry/src/main/ets/service/LocalBridgeConfig.example.ets entry/src/main/ets/service/LocalBridgeConfig.ets
 ohpm install
 ```
 
@@ -46,7 +47,7 @@ npm run dev
 
 打开 `http://127.0.0.1:4173/`。正式构建执行 `npm run build`，预览执行 `npm run preview`。本仓库不提交 `dist`，使用 `start-vr.cmd` 前也需要先构建。
 
-默认演示模式使用模拟环境数据；实物模式需要填写实际 MQTT WebSocket 地址和账号，并连接同一套网关。手机麦克风、姿态和 VR 体验需使用手机可访问的 HTTPS 页面。当前三维场景仍为云联智控温室，尚未绑定鸿蒙森林成长。
+默认演示模式使用模拟环境数据；实物模式需要填写实际 MQTT WebSocket 地址和账号，并连接同一套网关。手机麦克风、姿态和 VR 体验需使用手机可访问的 HTTPS 页面。默认进入学习森林，也可切回原温室。森林视图通过带鉴权的 HTTP 接口读取 B 端成果与环境，过期状态明确标注；学习任务未暂停时不能从森林进入 VR。
 
 ## LoRa 固件
 
@@ -62,17 +63,20 @@ iot-firmware/03_Actuator/xAPP/MDK-ARM/xAPP.uvprojx
 
 MQTT 主题为 `gateway/sensor`、`gateway/control` 和 `gateway/state`。设备控制以网关/执行节点的状态回报为准，命令发送成功本身不代表负载已经动作。
 
-## 2.0 联调计划
+## 已完成的软件联动
 
-学习端 A → TCP → 森林端 B；B 通过 HTTP 服务桥接 MQTT，接入 LoRa 网关与手机 VR。继续使用原有的一对一 TCP 任务连接，新增桥接通道承载环境数据、设备指令和森林快照。
+学习端 A → TCP → 森林端 B → HTTP 桥接服务 → MQTT → LoRa 网关。手机网页通过同一桥接读取森林与环境，原一对一 TCP 任务通道保留。
 
-1. 扩展 Node.js 服务，接收环境/设备状态并向 B 提供查询与控制接口。
-2. 在 B 展示环境数据，以学习模式与光照条件触发补光，并等待执行回报。
-3. 将学习成果同步到网页，完成温室到森林场景的适配。
-4. 增加休息/VR 模式切换；休息时暂停学习行为分析。
-5. 实物验证断线恢复、设备超时、重复指令和水泵限时保护。
+- B 端串行发送森林心跳，显示温湿度、光照与设备反馈，支持补光/通风控制。
+- 进入休息向 A 发送暂停命令；返回学习保持暂停，手动继续后恢复观察。
+- 服务区分 demo/live，校验令牌、房间、消息序号、有效期与指令幂等。学习模式补光尊重手动操作。
+- 网页展示成果树与当前成长，支持手机布局、双目视图与只读旁观。
 
-以上是待实现的开发计划。水泵现有环境策略使用空气湿度，不具备土壤含水率判断；学习奖励与真实浇水的联动需另行设计。
+[运行本机软件演示](docs/SOFTWARE_DEMO.md) · [桥接协议和部署](docs/BRIDGE.md) · [实际迭代记录](CHANGELOG.md)
+
+待实物验收：摄像头画面、双板断线恢复、NPU 驱动与模型推理、LoRa 与实际负载、手机姿态/麦克风。当前旧 YOLO 模型存在单人场景漏检，后续需要针对实际机位准备数据与验证；不能将没有异常检测当作专注证据。
+
+水泵使用显式确认与限时控制，不以学习奖励自动浇水；原网关的空气湿度策略也不能作为盆栽缺水证据。
 
 ## 验证
 
@@ -80,10 +84,11 @@ MQTT 主题为 `gateway/sensor`、`gateway/control` 和 `gateway/state`。设备
 
 ```powershell
 node openharmony-app/tests/vision_rules.cjs
-node --test web-vr/tests/state.test.mjs web-vr/tests/voice.test.mjs
+node --test web-vr/tests/*.test.mjs
+node --test openharmony-app/cloud-server/tests/*.test.cjs
 ```
 
-鸿蒙逻辑回归包含 45 项检查，SDK、相机、网络、音频和存储使用模拟实现；网页包含 9 项状态与语音指令检查。实物摄像头、双板协作及新增跨项目联动仍需上板验收。固件导出时已核对 Keil 工程内全部源文件和包含目录存在。
+鸿蒙逻辑回归包含 51 项检查，SDK、相机、网络、音频和存储使用模拟实现；网页包含 13 项检查，桥接包含 13 项检查。实物摄像头、双板协作及新增跨项目联动仍需上板验收。固件导出时已核对 Keil 工程内全部源文件和包含目录存在。
 
 ## 资源与配置
 

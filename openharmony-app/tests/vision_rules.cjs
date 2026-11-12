@@ -11,7 +11,7 @@ let requests = [];
 let destroyed = 0;
 let reply = async () => ({responseCode: 200, result: JSON.stringify({choices: [{message: {content: '{}'}}]})});
 const sdk = {systemDateTime: {getTime: () => clock}};
-const http = {RequestMethod: {POST: 'POST'}, createHttp: () => ({
+const http = {RequestMethod: {POST: 'POST', GET: 'GET'}, HttpDataType:{STRING:0,OBJECT:1}, createHttp: () => ({
   request: async (url, options) => { requests.push({url, options}); return reply(); },
   destroy: () => { destroyed++; }
 })};
@@ -49,6 +49,7 @@ require.extensions['.ets'] = (module, filename) => {
     if (target === '@kit.BasicServicesKit') return sdk;
     if (target === '@ohos.net.http') return http;
     if (target === './LocalAiConfig') return {DEEPSEEK_API_KEY: 'test-key-not-a-real-secret'};
+    if (target === './LocalBridgeConfig') return {BRIDGE_ENABLED:true,BRIDGE_URL:'http://bridge-test.invalid',BRIDGE_ROOM:'studio-01',BRIDGE_TOKEN:'mock-bridge-token-for-tests'};
     if (target === '@kit.ImageKit') return imageKit;
     if (target === '@kit.CameraKit') return {camera:{CameraFormat:{CAMERA_FORMAT_JPEG:2000,CAMERA_FORMAT_YUV_420_SP:1003}}};
     if (target === '@kit.AbilityKit' || target === '@ohos.net.socket') return {};
@@ -422,6 +423,48 @@ function pageMethod(file, name, globals = {}) {
     const state={currentSessionId:'session',focusState:F.DISTRACTED,reminderGeneration:0,pageActive:true,isRunning:true,totalSeconds:1500,remainSeconds:1400,
       reminderText:'',playAiReminder(){throw Error('Recovered state must not play an old reminder');}};
     const work=remind.call(state);state.focusState=F.FOCUSED;resolveReminder('Please focus');await work;assert.equal(state.reminderText,'');
+  });
+  await test('Bridge rejects invalid device and sensor data without promoting it to valid feedback', () => {
+    const {StudyBridgeService:B}=load('StudyBridgeService');
+    const state={version:1,room:'studio-01',source:'demo',connected:true,online:true,sensorFresh:false,sensor:null,devices:{fan:false,led:false,pump:false}};
+    assert.equal(B.decode(JSON.stringify(state)).source,'demo');
+    for(const changes of [{devices:{led:true}},{sensorFresh:true},{room:'another-room'},{sensor:{temp:25,humi:101,light:1}}])assert.equal(B.decode(JSON.stringify({...state,...changes})),null);
+  });
+  await test('Bridge publisher serializes fresh forest state and keeps private task names out of messages', async () => {
+    const {StudyBridgeService:B}=load('StudyBridgeService');const service=new B();requests=[];const seen=[];
+    const state={version:1,room:'studio-01',source:'demo',connected:true,online:true,sensorFresh:false,sensor:null,devices:{fan:false,led:true,pump:false}};
+    reply=async()=>({responseCode:200,result:JSON.stringify(requests.at(-1).url.endsWith('/status')?state:{accepted:true})});
+    try{
+      service.start(()=>({sessionId:'study-1',mode:'rest',focus:'unknown',totalTrees:0,healthyTrees:0,dormantEvents:2,growth:.2,health:80,progress:.3,taskName:'private'}),(value)=>seen.push(value));
+      await flush();await flush();assert.equal(seen.length,1);assert.equal(seen[0].devices.led,true);
+      const payload=JSON.parse(requests[0].options.extraData);assert.equal(payload.mode,'rest');assert.equal(payload.dormantEvents,2);assert.equal('taskName' in payload,false);
+      assert.match(requests[0].options.header.Authorization,/^Bearer /);assert.equal(payload.sequence,1);
+    }finally{service.stop();}
+  });
+  await test('Stopping the bridge discards pending replies and prevents a late status request', async () => {
+    const {StudyBridgeService:B}=load('StudyBridgeService');const service=new B();requests=[];let resolveReply,updates=0;
+    reply=()=>new Promise(resolve=>{resolveReply=resolve;});
+    service.start(()=>({sessionId:'study-1',mode:'learning',focus:'unknown',totalTrees:0,healthyTrees:0,dormantEvents:0,growth:0,health:100,progress:0}),()=>updates++);
+    service.stop();resolveReply({responseCode:200,result:'{}'});await flush();assert.equal(requests.length,1);assert.equal(updates,0);
+  });
+  await test('Rest pauses the learning terminal and returning from rest never auto-resumes observation', () => {
+    const toggle=pageMethod('ServerPage','toggleRestMode');const sent=[];let refreshes=0;
+    const state={isTaskReceived:true,isSessionFinished:false,isRestMode:false,sendServerCommand:command=>sent.push(command),studyBridge:{refresh:()=>refreshes++}};
+    toggle.call(state);assert.equal(state.isRestMode,true);assert.deepEqual(sent,['pause']);toggle.call(state);
+    assert.equal(state.isRestMode,false);assert.deepEqual(sent,['pause']);assert.equal(refreshes,2);
+  });
+  await test('Forest export freezes unknown evidence labels and treats dormancy as an event counter', () => {
+    const build=pageMethod('ServerPage','bridgeForestInput',{FocusState:F});
+    const state={isSessionFinished:false,isRestMode:false,isSessionRunning:true,isTaskReceived:true,currentFocusState:F.IDLE,
+      planSeconds:100,remainSeconds:75,currentSessionId:'study-1',totalTrees:1,healthyTrees:1,dormantTrees:3,growthScore:60,healthScore:90};
+    const payload=build.call(state);assert.equal(payload.focus,'unknown');assert.equal(payload.dormantEvents,3);assert.equal(payload.growth,.5);assert.equal(payload.progress,.25);
+    state.isRestMode=true;state.isSessionRunning=false;assert.equal(build.call(state).mode,'rest');
+  });
+  await test('An old environment command cannot overwrite a re-entered forest page', async () => {
+    const control=pageMethod('ServerPage','controlEnvironment');let reject;
+    const state={bridgeReady:true,bridgeControlBusy:false,bridgeUiGeneration:1,bridgePageActive:true,bridgeText:'current',studyBridge:{control:()=>new Promise((_,bad)=>{reject=bad;})}};
+    const work=control.call(state,'led',false);state.bridgeUiGeneration=3;state.bridgeControlBusy=false;reject(new Error('old request'));await work;
+    assert.equal(state.bridgeText,'current');assert.equal(state.bridgeControlBusy,false);
   });
   const liveFixturePath=path.join(root,'tests/fixtures/deepseek_responses.json');
   if (fs.existsSync(liveFixturePath)) await test('Authorized live responses pass the app parser without treating an empty camera as learning', () => {

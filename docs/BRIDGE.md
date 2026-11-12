@@ -26,7 +26,7 @@
 森林消息示例：
 
 ```json
-{"version":1,"room":"studio-01","publisherId":"board-b","sessionId":"study-1","sequence":1,"mode":"learning","focus":"unknown","totalTrees":3,"healthyTrees":2,"dormantTrees":1,"growth":0.4,"health":80,"progress":0.3}
+{"version":1,"room":"studio-01","publisherId":"board-b","sessionId":"study-1","sequence":1,"mode":"learning","focus":"unknown","totalTrees":3,"healthyTrees":2,"dormantEvents":1,"growth":0.4,"health":80,"progress":0.3}
 ```
 
 `mode` 为 `idle/learning/paused/rest/finished`；`focus` 为 `learning/distracted/away/unknown`。同一 publisher 的 sequence 必须递增。growth、progress 为 0—1，health 为 0—100。接口只保留白名单字段，不传图片、姓名或任务标题。
