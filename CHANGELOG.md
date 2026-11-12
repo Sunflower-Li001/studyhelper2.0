@@ -2,6 +2,16 @@
 
 记录功能阶段、提交时间、验证范围及待验收事项，具体改动可通过 GitHub 提交历史核对。
 
+## v2.0.0-alpha.1 · 软件联调版
+
+2026-11-12：完成以下软件阶段并建立版本标签。GitHub Actions [首次运行](https://github.com/Sunflower-Li001/studyhelper2.0/actions/runs/43174054406) 全部成功；本地鸿蒙编译、打包签名和浏览器演示检查通过。开发板 NPU、摄像头、LoRa 与负载实测仍待完成。
+
+| 功能阶段 | 实际提交 |
+| --- | --- |
+| HTTP/MQTT 环境桥接 | [`4b66f06`](https://github.com/Sunflower-Li001/studyhelper2.0/commit/4b66f06) |
+| 鸿蒙环境控制、休息模式与网页森林 | [`3776a87`](https://github.com/Sunflower-Li001/studyhelper2.0/commit/3776a87) |
+| 模型准备、跨组件回归与持续检查 | [`a523c3d`](https://github.com/Sunflower-Li001/studyhelper2.0/commit/a523c3d) |
+
 ## 2026-11-12 · 学习环境桥接
 
 ### 模型准备与持续检查

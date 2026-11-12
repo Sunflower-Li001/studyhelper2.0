@@ -16,6 +16,8 @@
 
 合计 **87 项自动检查**。重跑命令：`node scripts/verify-software.cjs`；原始本地汇总位于已忽略的 `test-results/software-checks.json`，避免把一次生成的日志当作长期有效测试结果。
 
+GitHub Ubuntu Runner 已对提交 `a523c3d` 完成独立检查，所有步骤成功，包括依赖安装、87 项软件检查、发布文件检查、RK3568 预检及网页构建。[查看实际运行记录](https://github.com/Sunflower-Li001/studyhelper2.0/actions/runs/43174054406)。鸿蒙 HAP 构建为本机 DevEco 验证，未计作云端构建。
+
 ## 演示截图
 
 截图来自本机 demo 模式，7 棵成果树和环境数据均为模拟输入，不作为实物运行证明。
