@@ -17,8 +17,13 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const {createBridge} = require('./bridge');
 
-const PORT = 8081;
+const PORT = Number(process.env.PORT || 8081);
+const HOST = process.env.HOST || '127.0.0.1';
+const bridge = createBridge({mode: process.env.BRIDGE_MODE || 'off', room: process.env.BRIDGE_ROOM || 'studio-01',
+  token: process.env.BRIDGE_TOKEN || '', lightPolicy: process.env.BRIDGE_LIGHT_POLICY === 'true',
+  mqttUrl: process.env.MQTT_URL, mqttUser: process.env.MQTT_USERNAME, mqttPassword: process.env.MQTT_PASSWORD});
 const DATA_DIR = path.join(__dirname, 'data');
 const MODEL_DIR = path.join(__dirname, 'model');
 
@@ -96,6 +101,7 @@ function sendJson(res, statusCode, data) {
 }
 
 const server = http.createServer(async (req, res) => {
+  if (await bridge.handle(req, res)) return;
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -208,9 +214,13 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '0.0.0.0', () => {
+server.requestTimeout = 15000;
+server.headersTimeout = 10000;
+server.on('close', () => bridge.close());
+server.listen(PORT, HOST, () => {
   console.log(`🌳 智学陪伴云同步+语音服务运行中`);
-  console.log(`   HTTP: http://0.0.0.0:${PORT}`);
+  console.log(`   HTTP: http://${HOST}:${server.address().port}`);
+  console.log(`   学习环境桥接: ${process.env.BRIDGE_MODE || 'off'}（演示数据与实物消息隔离）`);
   console.log(`   状态: GET  /api/status`);
   console.log(`   保存: POST /api/save/:deviceId`);
   console.log(`   读取最新: GET  /api/load/:deviceId`);
