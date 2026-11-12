@@ -239,7 +239,9 @@ function createBridge({mode = 'off', room = 'studio-01', token = '', lightPolicy
   }
   return {core,
     async handle(req, res) {
-      const pathname = new URL(req.url, 'http://localhost').pathname;
+      let pathname;
+      try { pathname = new URL(req.url, 'http://localhost').pathname; }
+      catch { send(res, 400, {error: 'Invalid request URL'}); return true; }
       if (!pathname.startsWith('/api/bridge/')) return false;
       if (req.method === 'OPTIONS') { send(res, 204, null); return true; }
       if (mode === 'off') { send(res, 503, {error: 'Bridge is disabled'}); return true; }

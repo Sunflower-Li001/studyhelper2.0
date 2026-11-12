@@ -1,5 +1,7 @@
 # StudyHelper 2.0 · 鸿芯智学
 
+[![软件检查](https://github.com/Sunflower-Li001/studyhelper2.0/actions/workflows/verify.yml/badge.svg)](https://github.com/Sunflower-Li001/studyhelper2.0/actions/workflows/verify.yml)
+
 基于鸿蒙学习终端、LoRa 环境节点和手机 VR 的学习陪伴系统。目标是把单人学习任务、桌面环境反馈与森林成长连接起来，让学习成果可见、环境调节有据可依。
 
 此仓库汇集 StudyHelper 与云联智控的源码、资源和硬件设计，作为 2.0 开发基线。现已接入鸿蒙森林端的环境桥接、休息模式和网页森林同步，并提供无硬件的软件联调演示。真实摄像头、NPU 与 LoRa 负载仍待上板验收。
@@ -88,7 +90,11 @@ node --test web-vr/tests/*.test.mjs
 node --test openharmony-app/cloud-server/tests/*.test.cjs
 ```
 
-鸿蒙逻辑回归包含 51 项检查，SDK、相机、网络、音频和存储使用模拟实现；网页包含 13 项检查，桥接包含 13 项检查。实物摄像头、双板协作及新增跨项目联动仍需上板验收。固件导出时已核对 Keil 工程内全部源文件和包含目录存在。
+鸿蒙逻辑回归包含 51 项检查，SDK、相机、网络、音频和存储使用模拟实现；网页包含 13 项检查，桥接与联调包含 15 项检查，模型准备工具包含 8 项检查。合计 87 项自动检查。实物摄像头、双板协作及真实外设联动仍需上板验收。固件导出时已核对 Keil 工程内全部源文件和包含目录存在。
+
+一键软件回归：`node scripts/verify-software.cjs`。执行前安装网页/桥接 npm 依赖及 `ai/requirements.txt`；检查不调用付费 AI，不向实物发送控制命令。
+
+[模型准备工具](ai/README.md) · [软件验证与演示截图](docs/VALIDATION_20261112.md) · [报名字段参考](docs/参赛填写_开发团队和社区活跃度.md)
 
 ## 资源与配置
 
