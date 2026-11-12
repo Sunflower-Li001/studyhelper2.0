@@ -108,4 +108,9 @@ test('HTTP routes require a token, bound request size, and expose only the confi
   const response=await fetch(base+'/status',{headers});assert.equal(response.headers.get('cache-control'),'no-store');
   assert.equal((await response.json()).forest.mode,'learning');
   assert.equal((await fetch(base+'/forest',{method:'POST',headers,body:'x'.repeat(17000)})).status,413);
+  const invalidStatus=await new Promise((resolve,reject)=>{
+    const request=http.request({hostname:'127.0.0.1',port:server.address().port,path:'http://[invalid',method:'GET'},response=>{response.resume();resolve(response.statusCode);});
+    request.on('error',reject);request.end();
+  });
+  assert.equal(invalidStatus,400);
 });
