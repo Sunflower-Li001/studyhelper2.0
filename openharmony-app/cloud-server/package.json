@@ -1,13 +1,14 @@
 {
   "name": "zhi-xue-pei-ban-cloud",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "智学陪伴 - 云同步 + 语音识别服务端",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "test": "curl -s http://localhost:8081/api/status"
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --test tests/*.test.cjs"
   },
   "dependencies": {
+    "mqtt": "5.14.1"
   },
   "license": "MIT",
   "type": "commonjs"
