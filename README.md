@@ -4,7 +4,7 @@
 
 基于鸿蒙学习终端、LoRa 环境节点和手机 VR 的学习陪伴系统。目标是把单人学习任务、桌面环境反馈与森林成长连接起来，让学习成果可见、环境调节有据可依。
 
-当前版本：**v2.0.0-alpha.2 工程接入版**。[版本记录](CHANGELOG.md) · [GitHub 实际检查结果](https://github.com/Sunflower-Li001/studyhelper2.0/actions/runs/43237763088)
+当前版本：**v2.0.0-alpha.3 统一界面版**。[版本记录](CHANGELOG.md) · [GitHub 实际检查结果](https://github.com/Sunflower-Li001/studyhelper2.0/actions/workflows/verify.yml)
 
 此仓库汇集 StudyHelper 与云联智控的源码、资源和硬件设计，作为 2.0 开发基线。现已接入鸿蒙森林端的环境桥接、休息模式和网页森林同步，并提供无硬件的软件联调演示。真实摄像头、NPU 与 LoRa 负载仍待上板验收。
 
@@ -21,6 +21,8 @@
 鸿蒙应用当前使用 DeepSeek 视觉接口观察可见行为，帧差用于辅助采样，原 YOLO 服务保留作对照。双端通信使用局域网 TCP；LoRa 节点采用 STM32 HAL 固件。本地 RKNN 的 ArkTS/Native 接口、预处理、推理调用及清理已经接入，默认仍用云端；真实 NPU 推理待上板。OpenHarmony 分布式软总线尚未接入。
 
 ## 鸿蒙应用
+
+A 学习观察端与 B 森林陪伴端已统一界面：首页选择角色，宽屏分列、窄屏堆叠；任务、观察、成果、环境与休息入口按职责组织。[两端页面和验证范围](docs/BOARD_UI.md)。
 
 用 DevEco Studio 打开 **`openharmony-app` 子目录**。目标 SDK、签名及操作流程见 [应用说明](openharmony-app/README.md)。首次使用时，在该目录执行：
 
@@ -96,7 +98,7 @@ node --test web-vr/tests/*.test.mjs
 node --test openharmony-app/cloud-server/tests/*.test.cjs
 ```
 
-本机软件回归共 105 项：55 项鸿蒙逻辑、20 项桥接/快照/实际本机 MQTT 联调、13 项网页逻辑、17 项模型和语音服务检查。Linux CI 另运行 5 项真实 Node-API 异步测试，以及 C++ AddressSanitizer/UBSan 验证程序，共 110 项计数检查。测试 SDK 和设备替身的范围见验证记录。
+本机软件回归共 108 项：58 项鸿蒙逻辑、20 项桥接/快照/实际本机 MQTT 联调、13 项网页逻辑、17 项模型和语音服务检查。Linux CI 另运行 5 项真实 Node-API 异步测试，以及 C++ AddressSanitizer/UBSan 验证程序，共 113 项计数检查。测试 SDK 和设备替身的范围见验证记录。
 
 鸿蒙 HAP 已完成 arm64-v8a/x86_64 Native 编译、打包与本机签名。三套 STM32 固件使用本机 Keil ARMCC 5.06 编译，均 0 错误、0 警告；复现命令为 `./scripts/build-firmware.ps1`，可用 `-KeilPath` 指定工具路径。生成文件不提交 Git。实物摄像头、双板协作、NPU 与外设动作仍需验收。
 

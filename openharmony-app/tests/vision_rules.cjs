@@ -512,6 +512,28 @@ function pageMethod(file, name, globals = {}) {
       local.reset();finish(result);assert.equal((await work).signal,D.UNKNOWN);assert.equal(releases,4);
     }finally{imageKit.image.createImageSource=originalSource;localNative.initialize=originalInit;localNative.infer=originalInfer;local.reset();}
   });
+  await test('The task preview follows edited minutes and never displays NaN or a fixed default', () => {
+    const planned=pageMethod('ClientPage','plannedTimeText');const format=pageMethod('ClientPage','formatTime');
+    const state={planMinutesText:'25',formatTime:seconds=>format.call({},seconds)};
+    assert.equal(planned.call(state),'25:00');state.planMinutesText='.5';assert.equal(planned.call(state),'00:30');
+    for(const value of ['','bad','Infinity','-1','1441']){state.planMinutesText=value;assert.equal(planned.call(state),'—');}
+  });
+  await test('Observation copy prioritizes pause and unknown evidence over a stale positive analysis', () => {
+    const summary=pageMethod('ClientPage','observationSummary',{FocusState:F});
+    const state={isTaskPublished:true,prepareSeconds:0,focusState:F.PAUSED,demoMode:false,cameraPreviewReady:true,
+      lastAiReasoning:'old-positive-evidence',getCameraText:()=>'',getAiSignalText:()=>''};
+    assert(!summary.call(state).includes('old-positive-evidence'));state.focusState=F.IDLE;
+    assert(!summary.call(state).includes('old-positive-evidence'));state.focusState=F.FOCUSED;
+    assert.equal(summary.call(state),'old-positive-evidence');state.demoMode=true;
+    assert(!summary.call(state).includes('old-positive-evidence'));
+  });
+  await test('Companion rest, finished and waiting modes cannot show a stale learning label', () => {
+    const summary=pageMethod('ServerPage','companionModeText');
+    const state={isRestMode:true,isSessionFinished:false,isTaskReceived:true,getCurrentStateText:()=>'stale-learning-label'};
+    assert(!summary.call(state).includes('stale-learning-label'));state.isRestMode=false;state.isSessionFinished=true;
+    assert(!summary.call(state).includes('stale-learning-label'));state.isSessionFinished=false;state.isTaskReceived=false;
+    assert(!summary.call(state).includes('stale-learning-label'));
+  });
   const liveFixturePath=path.join(root,'tests/fixtures/deepseek_responses.json');
   if (fs.existsSync(liveFixturePath)) await test('Authorized live responses pass the app parser without treating an empty camera as learning', () => {
     const fixtures=JSON.parse(fs.readFileSync(liveFixturePath,'utf8'));
