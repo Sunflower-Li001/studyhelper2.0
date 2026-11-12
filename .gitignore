@@ -44,6 +44,7 @@ local.properties*
 /openharmony-app/build-profile.json5
 LocalAiConfig.ets
 LocalDeploymentConfig.ets
+LocalBridgeConfig.ets
 /openharmony-app/cloud-server/data/
 /openharmony-app/model/*
 !/openharmony-app/model/README
@@ -53,3 +54,6 @@ LocalDeploymentConfig.ets
 .DS_Store
 Thumbs.db
 Desktop.ini
+/ai/artifacts/
+/ai/private_data/
+*.rknn

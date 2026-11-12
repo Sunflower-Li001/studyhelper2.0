@@ -5,7 +5,7 @@ const {EventEmitter} = require('node:events');
 const {StudyBridge, createBridge} = require('../bridge');
 
 const forest = changes => ({version:1, room:'studio-01', publisherId:'board-b', sessionId:'study-1', sequence:1,
-  mode:'learning', focus:'unknown', totalTrees:3, healthyTrees:2, dormantTrees:1, growth:.4, health:80, progress:.3, ...changes});
+  mode:'learning', focus:'unknown', totalTrees:3, healthyTrees:2, dormantEvents:1, growth:.4, health:80, progress:.3, ...changes});
 function fixture(options = {}) {
   let now=100000; const sent=[];
   const core=new StudyBridge({mode:'live', lightPolicy:true, now:()=>now, publish:(...message)=>sent.push(message), ...options});
@@ -72,7 +72,7 @@ test('forest rejects out-of-order/invalid states and strips images and task name
   const f=fixture({lightPolicy:false});f.core.updateForest(forest({image:'private',taskName:'private'}));
   assert.equal('image' in f.core.status().forest,false);assert.equal('taskName' in f.core.status().forest,false);
   assert.throws(()=>f.core.updateForest(forest()),{status:409});
-  assert.throws(()=>f.core.updateForest(forest({sequence:2,healthyTrees:3})),{status:400});
+  assert.throws(()=>f.core.updateForest(forest({sequence:2,healthyTrees:4})),{status:400});
   assert.throws(()=>f.core.updateForest(forest({sequence:2,room:'wrong-room'})),{status:400});
 });
 test('demo can close the software loop without publishing to a real broker',()=>{

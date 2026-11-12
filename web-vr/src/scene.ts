@@ -2,6 +2,8 @@ import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {StereoEffect} from 'three/addons/effects/StereoEffect.js';
 import {buildGreenhouse,greenhouseView} from './greenhouse';
+import {buildLearningForest,forestView} from './learning-forest';
+import type {ForestState} from './forest-state';
 export type Mode='overview'|'immersive'|'follow';
 export type Devices={fan:boolean|null;led:boolean|null;pump:boolean|null};
 export type Device=keyof Devices;
@@ -20,7 +22,13 @@ export function createScene(host:HTMLElement,emitPose:(p:Pose)=>void,gazeAction:
   scene.add(new T.HemisphereLight('#e1e9f1','#796b4f',1.45));
   const sun=new T.DirectionalLight('#fff1d0',2.6);sun.position.set(-9,16,5);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
   Object.assign(sun.shadow.camera,{left:-11,right:11,top:12,bottom:-12,near:.5,far:45});sun.shadow.normalBias=.025;sun.shadow.bias=-.00015;sun.shadow.radius=3;scene.add(sun);
+  const beforeGreenhouse=new Set(scene.children);
   const greenhouse=buildGreenhouse(scene,renderer);
+  const greenhouseObjects=scene.children.filter(object=>!beforeGreenhouse.has(object));
+  const learningForest=buildLearningForest(scene);
+  let world:'forest'|'greenhouse'='forest';
+  const forestBackground=new T.Color('#dce8da');
+  let greenhouseBackground:T.Scene['background']=scene.background;
   const uiTextures:T.Texture[]=[];
   function label(text:string,w:number){
     const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;const c=canvas.getContext('2d')!;
@@ -54,14 +62,23 @@ export function createScene(host:HTMLElement,emitPose:(p:Pose)=>void,gazeAction:
   const move=(e:PointerEvent)=>{if(!dragging)return;yaw-=(e.clientX-lastX)*.004;pitch=Math.max(-1.15,Math.min(1.15,pitch-(e.clientY-lastY)*.004));lastX=e.clientX;lastY=e.clientY;};
   const up=()=>{dragging=false;};renderer.domElement.addEventListener('pointerdown',down);renderer.domElement.addEventListener('pointermove',move);renderer.domElement.addEventListener('pointerup',up);renderer.domElement.addEventListener('pointercancel',up);
   function setMode(next:Mode){
-    mode=next;vr=false;controls.enabled=next==='overview';targetPose=null;buttons.forEach(b=>b.visible=next!=='overview');
-    if(next==='overview'){camera.position.set(...greenhouseView.overview);controls.target.set(...greenhouseView.target);controls.update();}
-    else if(next==='immersive'){camera.position.set(...greenhouseView.eye);camera.lookAt(0,greenhouseView.eye[1],-5);yaw=pitch=0;}
+    mode=next;vr=false;controls.enabled=next==='overview';targetPose=null;buttons.forEach(b=>b.visible=world==='greenhouse'&&next!=='overview');
+    const view=world==='forest'?forestView:greenhouseView;
+    if(next==='overview'){camera.position.set(view.overview[0],view.overview[1],view.overview[2]);controls.target.set(view.target[0],view.target[1],view.target[2]);controls.update();}
+    else if(next==='immersive'){camera.position.set(view.eye[0],view.eye[1],view.eye[2]);camera.lookAt(0,view.eye[1],-5);yaw=pitch=0;}
     resize();
   }
-  setMode('overview');
+  function setWorld(next:'forest'|'greenhouse'){
+    world=next;greenhouseObjects.forEach(object=>object.visible=next==='greenhouse');learningForest.group.visible=next==='forest';
+    dataPanel.visible=next==='greenhouse';
+    if(next==='forest'){if(scene.background!==forestBackground)greenhouseBackground=scene.background;scene.background=forestBackground;}
+    else scene.background=greenhouseBackground;
+    scene.fog=new T.Fog(next==='forest'?'#dce8da':'#d6dac9',32,85);setMode(mode);
+  }
+  setWorld('forest');
   renderer.setAnimationLoop(()=>{
-    if(!active)return;const dt=Math.min(clock.getDelta(),.05),now=performance.now();
+    if(!active)return;const dt=Math.min(clock.getDelta(),.05),now=performance.now();learningForest.tick(dt,now);
+    if(world==='forest'&&scene.background!==forestBackground){greenhouseBackground=scene.background;scene.background=forestBackground;}
     if(mode==='overview')controls.update();
     else if(mode==='follow'&&targetPose){camera.position.lerp(new T.Vector3(...targetPose.p as [number,number,number]),.3);camera.quaternion.slerp(new T.Quaternion(...targetPose.q as [number,number,number,number]),.3);}
     else if(mode==='immersive'){if(vr&&hasOrientation&&headingOffset)camera.quaternion.copy(headingOffset).multiply(rawQ);else camera.quaternion.setFromEuler(new T.Euler(pitch,yaw,0,'YXZ'));}
@@ -79,7 +96,8 @@ export function createScene(host:HTMLElement,emitPose:(p:Pose)=>void,gazeAction:
     }else renderer.render(scene,camera);
   });
   return {
-    setMode,
+    setMode,setWorld,
+    setForest(value:ForestState|null){learningForest.setState(value);},
     // Kept for existing connection callers; natural mode has no animated communication paths.
     setFlowActive(_value:boolean){},
     setDevices(value:Devices){devices=value;for(const b of buttons){const key=b.userData.device as Device,state=value[key],c=(b.userData.canvas as HTMLCanvasElement).getContext('2d')!;c.clearRect(0,0,512,128);c.fillStyle='#e9eddf';c.fillRect(0,0,512,128);c.fillStyle='#203e30';c.textAlign='center';c.textBaseline='middle';c.font='600 31px Microsoft YaHei, sans-serif';c.fillText(deviceNames[key]+' · '+(state===null?'状态未知':state?'已开启':'已关闭'),256,44);c.font='24px Microsoft YaHei, sans-serif';c.fillText('注视操作',256,94);b.material.map!.needsUpdate=true;}},

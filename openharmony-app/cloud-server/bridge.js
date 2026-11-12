@@ -14,13 +14,12 @@ function validateForest(value, room) {
       || !MODES.includes(value.mode) || !FOCUS.includes(value.focus)
       || !Number.isSafeInteger(value.totalTrees) || !number(value.totalTrees, 0, 100000)
       || !Number.isSafeInteger(value.healthyTrees) || !number(value.healthyTrees, 0, value.totalTrees)
-      || !Number.isSafeInteger(value.dormantTrees) || !number(value.dormantTrees, 0, value.totalTrees)
-      || value.healthyTrees + value.dormantTrees > value.totalTrees
+      || !Number.isSafeInteger(value.dormantEvents) || !number(value.dormantEvents, 0, 100000)
       || !number(value.growth, 0, 1) || !number(value.health, 0, 100)
       || !number(value.progress, 0, 1)) fail(400, 'Invalid forest state');
   // Whitelist fields: images, task names and student identities are never forwarded.
   return Object.fromEntries(['version', 'room', 'publisherId', 'sessionId', 'sequence', 'mode', 'focus',
-    'totalTrees', 'healthyTrees', 'dormantTrees', 'growth', 'health', 'progress'].map(key => [key, value[key]]));
+    'totalTrees', 'healthyTrees', 'dormantEvents', 'growth', 'health', 'progress'].map(key => [key, value[key]]));
 }
 
 class StudyBridge {

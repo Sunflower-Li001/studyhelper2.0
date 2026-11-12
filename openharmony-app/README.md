@@ -37,6 +37,7 @@ requirements.txt                  Python 服务依赖
 ```powershell
 Copy-Item entry/src/main/ets/service/LocalAiConfig.example.ets entry/src/main/ets/service/LocalAiConfig.ets
 Copy-Item entry/src/main/ets/service/LocalDeploymentConfig.example.ets entry/src/main/ets/service/LocalDeploymentConfig.ets
+Copy-Item entry/src/main/ets/service/LocalBridgeConfig.example.ets entry/src/main/ets/service/LocalBridgeConfig.ets
 Copy-Item build-profile.json5.example build-profile.json5
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -49,6 +50,7 @@ macOS / Linux 的复制命令为：
 ```bash
 cp entry/src/main/ets/service/LocalAiConfig.example.ets entry/src/main/ets/service/LocalAiConfig.ets
 cp entry/src/main/ets/service/LocalDeploymentConfig.example.ets entry/src/main/ets/service/LocalDeploymentConfig.ets
+cp entry/src/main/ets/service/LocalBridgeConfig.example.ets entry/src/main/ets/service/LocalBridgeConfig.ets
 cp build-profile.json5.example build-profile.json5
 python3 -m venv .venv
 . .venv/bin/activate

@@ -27,6 +27,8 @@ import { TcpLanTransport } from '../sync/TcpLanTransport';
 import { NetworkAddressService } from '../service/NetworkAddressService';
 import { common } from '@kit.AbilityKit';
 import { ForestLocalStore } from '../storage/ForestLocalStore';
+import { StudyBridgeService } from '../service/StudyBridgeService';
+import { StudyForestInput, StudyBridgeState } from '../model/StudyBridgeState';
 
 @Entry
 @Component
@@ -90,12 +92,72 @@ struct ServerPage {
   private dormantRecoveryFrame: number = -1;
   private bigTreeRecoveryFrame: number = -1;
   private tcpTransport: TcpLanTransport = new TcpLanTransport();
+  private studyBridge: StudyBridgeService = new StudyBridgeService();
+  private bridgePageActive: boolean = false;
+  private bridgeUiGeneration: number = 0;
+  @State private bridgeText: string = '环境联动未开启';
+  @State private bridgeEnvironment: string = '等待环境数据';
+  @State private bridgeReady: boolean = false;
+  @State private bridgeLed: boolean | null = null;
+  @State private bridgeFan: boolean | null = null;
+  @State private bridgeControlBusy: boolean = false;
+  @State private isRestMode: boolean = false;
   private pixelTreeContext: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
 
   aboutToAppear(): void {
     this.refreshServerIpAddress();
     this.startTreeAnimation();
     this.tryCloudLoad();
+    this.bridgePageActive = true;
+    this.bridgeUiGeneration += 1;
+    this.bridgeControlBusy = false;
+    this.studyBridge.start((): StudyForestInput => this.bridgeForestInput(), (state: StudyBridgeState | null, message: string) => {
+      if (!this.bridgePageActive) { return; }
+      this.bridgeText = message;
+      this.bridgeReady = state !== null && state.connected && state.online;
+      this.bridgeLed = state === null ? null : state.devices.led;
+      this.bridgeFan = state === null ? null : state.devices.fan;
+      this.bridgeEnvironment = state !== null && state.sensorFresh && state.sensor !== null
+          ? `${state.sensor.temp.toFixed(1)} ℃ · ${state.sensor.humi.toFixed(1)} %RH · ${Math.round(state.sensor.light)} Lux`
+          : '等待有效环境数据';
+    });
+  }
+
+  private bridgeForestInput(): StudyForestInput {
+    let mode: string = this.isSessionFinished ? 'finished' : this.isRestMode ? 'rest'
+        : this.isSessionRunning ? 'learning' : this.isTaskReceived ? 'paused' : 'idle';
+    const focus: string = this.isSessionRunning
+        ? this.currentFocusState === FocusState.FOCUSED ? 'learning' : this.currentFocusState === FocusState.DISTRACTED
+            ? 'distracted' : this.currentFocusState === FocusState.AWAY ? 'away' : 'unknown'
+        : 'unknown';
+    const progress: number = this.planSeconds > 0 ? Math.max(0, Math.min(1, 1 - this.remainSeconds / this.planSeconds)) : 0;
+    return { sessionId: this.currentSessionId || 'idle', mode: mode, focus: focus,
+      totalTrees: this.totalTrees, healthyTrees: this.healthyTrees, dormantEvents: this.dormantTrees,
+      growth: Math.max(0, Math.min(1, this.growthScore / 120)), health: this.healthScore, progress: progress };
+  }
+
+  private toggleRestMode(): void {
+    if (this.isRestMode) {
+      this.isRestMode = false;
+    } else {
+      if (this.isTaskReceived && !this.isSessionFinished) { this.sendServerCommand('pause'); }
+      this.isRestMode = true;
+    }
+    this.studyBridge.refresh();
+  }
+
+  private async controlEnvironment(device: string, current: boolean | null): Promise<void> {
+    if (!this.bridgeReady || current === null || this.bridgeControlBusy) { return; }
+    const generation: number = this.bridgeUiGeneration;
+    this.bridgeControlBusy = true;
+    try {
+      const message: string = await this.studyBridge.control(device, !current);
+      if (this.bridgePageActive && generation === this.bridgeUiGeneration) { this.bridgeText = message; }
+    } catch (_) {
+      if (this.bridgePageActive && generation === this.bridgeUiGeneration) { this.bridgeText = '控制未确认，请检查环境连接'; }
+    } finally {
+      if (this.bridgePageActive && generation === this.bridgeUiGeneration) { this.bridgeControlBusy = false; }
+    }
   }
 
   private async tryCloudLoad(): Promise<void> {
@@ -879,6 +941,7 @@ struct ServerPage {
       return;
     }
     this.isSessionRunning = true;
+    this.isRestMode = false;
     this.sessionPaused = false;
     this.currentFocusState = FocusState.IDLE;
     this.lastStudyStateTime = 0;
@@ -898,6 +961,7 @@ struct ServerPage {
 
   private resetSession(): void {
     this.pauseSession();
+    this.isRestMode = false;
     this.connectionState = ConnectionState.WAITING;
     this.taskName = 'Waiting task';
     this.planSeconds = 0;
@@ -1304,6 +1368,9 @@ struct ServerPage {
   }
 
   aboutToDisappear(): void {
+    this.bridgePageActive = false;
+    this.bridgeUiGeneration += 1;
+    this.studyBridge.stop();
     if (this.sessionTimerId >= 0) {
       clearInterval(this.sessionTimerId);
       this.sessionTimerId = -1;
@@ -1471,6 +1538,28 @@ struct ServerPage {
           // ══════════════════════════════════════
           // 焦点状态指示器
           // ══════════════════════════════════════
+          Column({ space: 10 }) {
+            Text('学习环境与沉浸休息').fontSize(18).fontWeight(FontWeight.Bold).fontColor('#174A35')
+            Text(this.bridgeText).fontSize(13).fontColor('#4B6355')
+            Text(this.bridgeEnvironment).fontSize(14).fontColor('#1F2937')
+            Row({ space: 8 }) {
+              Button(this.bridgeLed === null ? '补光 · 未知' : this.bridgeLed ? '关闭补光' : '开启补光')
+                .layoutWeight(1).height(40).backgroundColor('#39634E')
+                .enabled(this.bridgeReady && this.bridgeLed !== null && !this.bridgeControlBusy)
+                .onClick(() => { this.controlEnvironment('led', this.bridgeLed); })
+              Button(this.bridgeFan === null ? '通风 · 未知' : this.bridgeFan ? '关闭通风' : '开启通风')
+                .layoutWeight(1).height(40).backgroundColor('#39634E')
+                .enabled(this.bridgeReady && this.bridgeFan !== null && !this.bridgeControlBusy)
+                .onClick(() => { this.controlEnvironment('fan', this.bridgeFan); })
+            }.width('100%')
+            Button(this.isRestMode ? '返回学习 · 任务保持暂停' : '进入休息 / VR 模式')
+              .width('100%').height(42).backgroundColor('#174A35')
+              .onClick(() => { this.toggleRestMode(); })
+            if (this.isRestMode) {
+              Text('学习观察已暂停。摘下 VR 后返回，并点击继续学习。').fontSize(12).fontColor('#5F6F62')
+            }
+          }.width('100%').padding(16).borderRadius(12).backgroundColor('rgba(241,248,238,0.92)')
+
           if (this.isTaskReceived) {
             Row({ space: 10 }) {
               Row({ space: 6 }) {
