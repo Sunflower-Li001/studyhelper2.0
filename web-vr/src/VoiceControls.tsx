@@ -76,7 +76,7 @@ export function VoiceControls(props:Props){
   return <section className={'voice-tools '+(enabled?'listening':'')} aria-label="语音控制">
     <div className="voice-heading"><strong>语音控制</strong><button id="voiceBtn" className="quiet" aria-pressed={enabled} disabled={props.following} onClick={()=>{if(enabled||loading){stop();setStatus('语音已关闭');}else void start();}}>{loading?'取消加载':enabled?'关闭语音':'开启语音'}</button></div>
     <p id="voiceStatus" role="status">{status}</p>
-    <p className="voice-examples">“打开风扇” · “关闭补光灯” · “打开水泵”<br/>“播报环境” · “播报状态” · “恢复自动控制”<br/>“退出虚拟现实” · “停止语音”</p>
+    <p className="voice-examples">“打开桌面风扇” · “开启学习补光” · “关闭水泵”<br/>“播报环境” · “播报状态” · “恢复自动控制”<br/>“退出虚拟现实” · “停止语音”</p>
     <p className="voice-privacy">中文在本机识别，不上传麦克风音频。首次加载约42MB；请保持页面在前台。</p>
     {heard&&<p id="voiceHeard">听到：{heard}</p>}{reply&&<p id="voiceReply" aria-live="polite">{reply}</p>}
     {enabled&&!props.vr&&<button className="primary" onClick={props.enter}>语音已就绪，进入 VR</button>}

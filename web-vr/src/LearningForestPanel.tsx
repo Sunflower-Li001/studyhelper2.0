@@ -58,7 +58,7 @@ export function LearningForestPanel({room,readOnly,onState}:Props){
       {f&&f.totalTrees>36&&<small>场景展示前 36 棵，统计保留全部成果。</small>}
     </div>
     <div className="forest-environment"><span>桌面环境</span><strong>{state?.sensorFresh&&state.sensor?`${state.sensor.temp.toFixed(1)} ℃ / ${state.sensor.humi.toFixed(0)} %RH / ${Math.round(state.sensor.light)} Lux`:'等待有效采集数据'}</strong></div>
-    {(['led','fan','pump'] as const).map(device=><div className="device-row" key={device}><div><strong>{device==='led'?'桌面补光':device==='fan'?'桌面通风':'实物浇水'}</strong><span>{state?.devices[device]===null||!state?'状态未知':`${state.source==='demo'?'模拟反馈':'继电器反馈'} · ${state.devices[device]?'已开启':'已关闭'}`}</span></div>
+    {(['led','fan','pump'] as const).map(device=><div className="device-row" key={device}><div><strong>{device==='led'?'学习补光':device==='fan'?'桌面通风':'盆栽养护水泵'}</strong><span>{state?.devices[device]===null||!state?'状态未知':`${state.source==='demo'?'模拟反馈':'继电器反馈'} · ${state.devices[device]?'已开启':'已关闭'}`}</span></div>
       <button className={'switch '+(!state||state.devices[device]===null?'unknown':'')} role="switch" aria-label={'切换'+device} aria-checked={state?.devices[device]===true}
         disabled={readOnly||!state?.connected||!state.online||state.devices[device]===null||busy} onClick={()=>control(device,!state?.devices[device])}><i/></button></div>)}
     <p className="forest-rest-hint">进入 VR 前，请在森林终端开启“休息 / VR 模式”，暂停学习观察。返回学习后手动继续任务。</p>
