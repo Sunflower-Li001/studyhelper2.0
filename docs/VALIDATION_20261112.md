@@ -1,10 +1,10 @@
 # 软件验证记录 · 2026-11-12
 
-验证对象：StudyHelper 2.0 alpha.2 工程接入版本。SC3568HA、摄像头、LoRa 与真实负载未接入本次验证。
+验证对象：StudyHelper 2.0 alpha.3 统一界面版本。SC3568HA、摄像头、LoRa 与真实负载未接入本次验证。
 
 | 验证项 | 结果 | 证据范围 |
 | --- | --- | --- |
-| 鸿蒙逻辑回归 | 55 项通过 | 实际 ArkTS 服务及提取的页面方法；SDK、相机、音频、存储与网络使用替身；含 JPEG→RGBA 参数、stride、取消与释放 |
+| 鸿蒙逻辑回归 | 58 项通过 | 实际 ArkTS 服务及提取的页面方法；SDK、相机、音频、存储与网络使用替身；含 JPEG→RGBA 参数、stride、取消与释放 |
 | 桥接、快照与组件联调 | 20 项通过 | 15 项桥接与跨组件检查，4 项快照 HTTP 检查，1 项实际本机 TCP/MQTT 收发；网关由测试客户端模拟 |
 | 网页逻辑 | 13 项通过 | 状态、语音指令、森林数据校验及渲染数量边界 |
 | 模型准备与 Python 服务 | 17 项通过 | 9 项模型契约与数值检查，8 项 ASR/TTS/CPU 检测接口测试；语音引擎和推理输出在这些单测中被替换 |
@@ -17,9 +17,9 @@
 | 本机真实服务 HTTP | 通过 | 统一启动语音/云快照/ONNX，Vosk 模型加载成功；16kHz 静音识别返回空文字，实际 ONNX 空白帧返回 unknown；统一退出后三个测试端口均关闭 |
 | RKNN 转换预检 | 通过 | 当前 ONNX 契约与 SHA-256；converted:false、npu_verified:false；尚无匹配厂商环境的已转换模型 |
 
-本地 `node scripts/verify-software.cjs` 合计 **105 项**；Linux CI 另执行 **5 项 Native Node-API 测试**，共 **110 项计数检查**，以及不计入数量的 C++ 内存检查程序。原始本机输出放在已忽略的 `test-results/`。
+本地 `node scripts/verify-software.cjs` 合计 **108 项**；Linux CI 另执行 **5 项 Native Node-API 测试**，共 **113 项计数检查**，以及不计入数量的 C++ 内存检查程序。原始本机输出放在已忽略的 `test-results/`。
 
-GitHub Ubuntu Runner 对功能提交 `9a5b0b1` 的上述软件流程全部通过，包括 Native、105 项回归、发布文件检查、RKNN 预检与网页构建：[实际运行记录](https://github.com/Sunflower-Li001/studyhelper2.0/actions/runs/43237763088)。鸿蒙 HAP 与 Keil 固件编译均为本机验证，未计作云端构建。
+alpha.2 的 GitHub Ubuntu Runner 对功能提交 `9a5b0b1` 的软件流程全部通过，包括 Native、105 项回归、发布文件检查、RKNN 预检与网页构建：[实际运行记录](https://github.com/Sunflower-Li001/studyhelper2.0/actions/runs/43237763088)。鸿蒙 HAP 与 Keil 固件编译均为本机验证，未计作云端构建。
 
 ## 固件构建记录
 
@@ -48,6 +48,10 @@ GitHub Ubuntu Runner 对功能提交 `9a5b0b1` 的上述软件流程全部通过
 ![学习环境舱桌面演示](screenshots/study-room-desktop-demo.jpg)
 
 [手机宽度演示](screenshots/study-room-mobile-demo.jpg)
+
+## 补充：A/B 原生界面更新
+
+两端共用主题、页面头部与统计卡片，使用响应式双列/单列布局。新增三项逻辑检查覆盖时长预览、旧 AI 证据与暂停/待确认优先级、B 端休息和等待标签。最终 HAP 编译打包通过；详见 [双端界面说明](BOARD_UI.md)。SDK 独立预览命令未产出界面截图，实际排版、触控与相机窗口仍待原生预览或开发板核对。新增检查后的 CI 请按本版本提交查看。
 
 ## 上板验收清单
 

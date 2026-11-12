@@ -29,6 +29,9 @@ import { common } from '@kit.AbilityKit';
 import { ForestLocalStore } from '../storage/ForestLocalStore';
 import { StudyBridgeService } from '../service/StudyBridgeService';
 import { StudyForestInput, StudyBridgeState } from '../model/StudyBridgeState';
+import { StudyUiTheme as Ui } from '../view/StudyUiTheme';
+import { BoardHeader } from '../view/BoardHeader';
+import { BoardMetric } from '../view/BoardMetric';
 
 @Entry
 @Component
@@ -100,8 +103,11 @@ struct ServerPage {
   @State private bridgeReady: boolean = false;
   @State private bridgeLed: boolean | null = null;
   @State private bridgeFan: boolean | null = null;
+  @State private bridgePump: boolean | null = null;
   @State private bridgeControlBusy: boolean = false;
   @State private isRestMode: boolean = false;
+  @State private showConnectionSettings: boolean = false;
+  @State private showSessionDetails: boolean = false;
   private pixelTreeContext: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
 
   aboutToAppear(): void {
@@ -117,6 +123,7 @@ struct ServerPage {
       this.bridgeReady = state !== null && state.connected && state.online;
       this.bridgeLed = state === null ? null : state.devices.led;
       this.bridgeFan = state === null ? null : state.devices.fan;
+      this.bridgePump = state === null ? null : state.devices.pump;
       this.bridgeEnvironment = state !== null && state.sensorFresh && state.sensor !== null
           ? `${state.sensor.temp.toFixed(1)} ℃ · ${state.sensor.humi.toFixed(1)} %RH · ${Math.round(state.sensor.light)} Lux`
           : '等待有效环境数据';
@@ -217,7 +224,7 @@ struct ServerPage {
 
   // ── UI 辅助方法 ──────────────────────────────────
   private getConnectionText(): string {
-    return this.connectionState === ConnectionState.CONNECTED ? '客户端已连接' : '等待客户端连接';
+    return this.connectionState === ConnectionState.CONNECTED ? 'A 学习端已连接' : '等待 A 学习端连接';
   }
 
   private getTreeText(): string {
@@ -236,7 +243,7 @@ struct ServerPage {
       return '🍂 树正在枯萎';
     }
     if (this.treeMood === TreeMood.DRY) {
-      return '💧 树需要浇水';
+      return '成长活力偏低，试着回到学习';
     }
     if (this.everReachedBigTree) {
       const stage: string = this.getTreeStageByGrowth();
@@ -1382,860 +1389,167 @@ struct ServerPage {
   }
 
   // ── UI 构建 ──────────────────────────────────────
+  private companionModeText(): string {
+    if (this.isRestMode) { return '休息模式 · 手机可查看 VR'; }
+    if (this.isSessionFinished) { return '本轮学习已完成'; }
+    if (!this.isTaskReceived) { return '等待 A 端发送学习任务'; }
+    return this.getCurrentStateText();
+  }
+
   build(): void {
     Stack() {
-      // 背景层 — 森林图片
-      Image($r('app.media.service'))
-        .width('100%')
-        .height('100%')
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
-        .objectFit(ImageFit.Cover)
-
-      // 氛围光斑
-      Column()
-        .width(280).height(280)
-        .borderRadius(140)
-        .position({ x: -60, y: -40 })
-        .linearGradient({
-          direction: GradientDirection.Bottom,
-          colors: [
-            ['rgba(253,224,71,0.06)', 0],
-            ['rgba(253,224,71,0)', 1]
-          ]
-        })
-        .opacity(this.ambientGlow1)
-      Column()
-        .width(220).height(220)
-        .borderRadius(110)
-        .position({ x: '60%', y: '50%' })
-        .linearGradient({
-          direction: GradientDirection.Bottom,
-          colors: [
-            ['rgba(74,222,128,0.05)', 0],
-            ['rgba(74,222,128,0)', 1]
-          ]
-        })
-        .opacity(this.ambientGlow2)
-
-      // 内容滚动层
       Scroll() {
-        Column({ space: 14 }) {
-          // 状态栏占位，避免内容被遮挡
-          Row()
-            .width('100%')
-            .height(40)
-
-          // ══════════════════════════════════════
-          // 头部：返回按钮 + 标题
-          // ══════════════════════════════════════
-          Row() {
-            Button('<')
-              .height(36)
-              .fontSize(16)
-              .fontColor('#2D5A3D')
-              .backgroundColor('rgba(45,90,61,0.1)')
-              .borderRadius(18)
-              .onClick(() => {
-                router.back();
-              })
-
+        Column({ space: 16 }) {
+          BoardHeader({ role: 'B', title: '森林陪伴端', subtitle: '记录成长 · 环境协同 · 沉浸休息' })
+          Row({ space: 10 }) {
+            Text(this.getConnectionText()).fontSize(12).fontColor(this.connectionState === ConnectionState.CONNECTED ? Ui.ACCENT : Ui.AMBER)
             Blank()
-
-            Text('🌳 森林核心')
-              .fontSize(22)
-              .fontWeight(FontWeight.Bold)
-              .fontColor('#2D5A3D')
-          }
-          .width('100%')
-          .alignItems(VerticalAlign.Center)
-
-          // ══════════════════════════════════════
-          // 连接状态卡片
-          // ══════════════════════════════════════
-          Column({ space: 10 }) {
-            Row({ space: 8 }) {
-              Column()
-                .width(12)
-                .height(12)
-                .borderRadius(6)
-                .backgroundColor(this.getConnectionDotColor())
-
-              Text(this.getConnectionText())
-                .fontSize(17)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.connectionState === ConnectionState.CONNECTED ? '#166534' : '#92400E')
+            Text('配对码 ' + this.pairCode).fontSize(14).fontWeight(FontWeight.Medium).fontColor(Ui.TEXT)
+          }.width('100%')
+          GridRow({ columns: { xs: 1, sm: 1, md: 12, lg: 12 }, gutter: 16 }) {
+            GridCol({ span: { xs: 1, sm: 1, md: 7, lg: 8 } }) {
+              Column({ space: 16 }) {
+                Column({ space: 12 }) {
+                  Text('LEARNING FOREST / 学习森林').fontSize(11).fontColor(Ui.ACCENT).letterSpacing(1)
+                  Text(this.isTaskReceived ? this.taskName : '等待种下一颗学习的种子').fontSize(24).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
+                  Text(this.companionModeText()).fontSize(14).fontColor(this.isRestMode ? Ui.AMBER : Ui.ACCENT)
+                  Row({ space: 12 }) {
+                    BoardMetric({ label: '本轮剩余', value: this.isTaskReceived ? this.formatTime(this.remainSeconds) : '—', note: this.isTaskReceived ? '计划 ' + this.formatTime(this.planSeconds) : '由 A 端设定任务' }).layoutWeight(1)
+                    BoardMetric({ label: '学习累计', value: this.formatTime(this.focusedSeconds), note: '只累计已确认的学习状态' }).layoutWeight(1)
+                  }.width('100%')
+                  Column({ space: 6 }) {
+                    Canvas(this.pixelTreeContext).width(180).height(180).onReady(() => { this.drawPixelTree(); })
+                    Text(this.isTaskReceived ? this.getTreeShapeText() : '等待本轮任务').fontSize(18).fontWeight(FontWeight.Medium).fontColor('#285E48')
+                    Text(this.isTaskReceived ? this.getTreeText() : '学习成果会在这里留下生长痕迹').fontSize(13).fontColor('#4D685D').textAlign(TextAlign.Center)
+                  }.width('100%').padding(18).alignItems(HorizontalAlign.Center).borderRadius(18).backgroundColor(Ui.FOREST)
+                  Row() {
+                    Text('本轮成长').fontSize(12).fontColor(Ui.MUTED)
+                    Blank()
+                    Text(this.isTaskReceived ? `${this.getGrowthPercent()}%` : '—').fontSize(14).fontColor(Ui.ACCENT)
+                  }.width('100%')
+                  Progress({ value: this.isTaskReceived ? this.getGrowthPercent() : 0, total: 100, type: ProgressType.Linear }).width('100%').color(Ui.ACCENT)
+                  Text('待确认和暂停期间，成长保持不变。虚拟树活力不代表盆栽缺水。').fontSize(12).fontColor(Ui.MUTED)
+                  if (this.isTaskReceived && !this.isSessionFinished) {
+                    Row({ space: 10 }) {
+                      Button(this.isSessionRunning ? '暂停学习' : '继续学习').height(46).layoutWeight(1).backgroundColor(Ui.PRIMARY).fontColor(Ui.TEXT)
+                        .enabled(this.connectionState === ConnectionState.CONNECTED && !this.isRestMode)
+                        .onClick(() => { this.sendServerCommand(this.isSessionRunning ? 'pause' : 'resume'); })
+                      Button('结束任务').height(46).layoutWeight(1).backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
+                        .onClick(() => { this.finishSession(); })
+                    }.width('100%')
+                  }
+                  if (this.healthWarningText.length > 0) { Text(this.healthWarningText).fontSize(13).fontColor(Ui.AMBER) }
+                }.width('100%').padding(20).borderRadius(20).backgroundColor(Ui.PANEL).alignItems(HorizontalAlign.Start)
+                Column({ space: 14 }) {
+                  Text('我的成果森林').fontSize(18).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
+                  Row({ space: 10 }) {
+                    BoardMetric({ label: '成果树', value: `${this.totalTrees}`, note: '已记录的学习成果' }).layoutWeight(1)
+                    BoardMetric({ label: '健康成果', value: `${this.healthyTrees}`, note: '来自会话汇总' }).layoutWeight(1)
+                  }.width('100%')
+                  Row({ space: 10 }) {
+                    BoardMetric({ label: '累计学习', value: this.formatTime(this.totalForestFocusedSeconds) }).layoutWeight(1)
+                    BoardMetric({ label: '累计休眠', value: `${this.dormantTrees}`, note: '事件次数，非成果树数' }).layoutWeight(1)
+                  }.width('100%')
+                  Text(this.lastRewardText === '还没有树' ? '完成有证据的学习任务后，记录自己的成果。' : this.lastRewardText).fontSize(13).fontColor(Ui.MUTED)
+                }.width('100%').padding(20).borderRadius(20).backgroundColor(Ui.PANEL).alignItems(HorizontalAlign.Start)
+              }.width('100%').margin({ bottom: 16 })
             }
-            .width('100%')
-            .alignItems(VerticalAlign.Center)
-
-            Row({ space: 6 }) {
-              Text('🔑')
-                .fontSize(16)
-              Text(`配对码`)
-                .fontSize(14)
-                .fontColor('#6B7280')
-              Text(this.pairCode)
-                .fontSize(22)
-                .fontWeight(FontWeight.Bold)
-                .fontColor('#1F2937')
+            GridCol({ span: { xs: 1, sm: 1, md: 5, lg: 4 } }) {
+              Column({ space: 16 }) {
+                Column({ space: 14 }) {
+                  Text('学习环境舱').fontSize(19).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
+                  Text('让学习环境更舒适').fontSize(13).fontColor(Ui.MUTED)
+                  Text(this.bridgeEnvironment).fontSize(16).fontWeight(FontWeight.Medium).fontColor(Ui.ACCENT).lineHeight(24)
+                  Row() {
+                    Text('学习补光').fontSize(14).fontColor(Ui.TEXT)
+                    Blank()
+                    Text(this.bridgeLed === null ? '状态未知' : this.bridgeLed ? '已开启' : '已关闭').fontSize(12).fontColor(Ui.MUTED)
+                  }.width('100%')
+                  Button(this.bridgeLed === null ? '等待补光反馈' : this.bridgeLed ? '关闭学习补光' : '开启学习补光')
+                    .width('100%').height(46).backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
+                    .enabled(this.bridgeReady && this.bridgeLed !== null && !this.bridgeControlBusy)
+                    .onClick(() => { this.controlEnvironment('led', this.bridgeLed); })
+                  Row() {
+                    Text('桌面通风').fontSize(14).fontColor(Ui.TEXT)
+                    Blank()
+                    Text(this.bridgeFan === null ? '状态未知' : this.bridgeFan ? '已开启' : '已关闭').fontSize(12).fontColor(Ui.MUTED)
+                  }.width('100%')
+                  Button(this.bridgeFan === null ? '等待通风反馈' : this.bridgeFan ? '关闭桌面通风' : '开启桌面通风')
+                    .width('100%').height(46).backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
+                    .enabled(this.bridgeReady && this.bridgeFan !== null && !this.bridgeControlBusy)
+                    .onClick(() => { this.controlEnvironment('fan', this.bridgeFan); })
+                  Text(this.bridgeText).fontSize(12).fontColor(Ui.MUTED).lineHeight(19)
+                  Divider().color(Ui.BORDER)
+                  Row() {
+                    Text('盆栽养护水泵').fontSize(14).fontColor(Ui.TEXT)
+                    Blank()
+                    Text(this.bridgePump === null ? '状态未知' : this.bridgePump ? '已开启' : '已关闭').fontSize(12).fontColor(Ui.MUTED)
+                  }.width('100%')
+                  Text('养护需人工判断，可在手机森林页确认后限时操作。').fontSize(12).fontColor(Ui.MUTED)
+                }.width('100%').padding(20).borderRadius(20).backgroundColor(Ui.PANEL).alignItems(HorizontalAlign.Start)
+                Column({ space: 12 }) {
+                  Text('沉浸休息').fontSize(19).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
+                  Text(this.isRestMode ? '休息模式已开启；结束休息后手动继续学习。' : '暂停观察，在手机 VR 中看看自己的成果森林。')
+                    .fontSize(14).fontColor(Ui.MUTED).lineHeight(22)
+                  Button(this.isRestMode ? '结束休息 · 保持任务暂停' : '开启休息 / VR 模式')
+                    .width('100%').height(48).backgroundColor(Ui.PRIMARY).fontColor(Ui.TEXT)
+                    .onClick(() => { this.toggleRestMode(); })
+                  Text('手机连接同一森林服务后查看 VR；此按钮负责切换休息状态。').fontSize(12).fontColor(Ui.MUTED)
+                }.width('100%').padding(20).borderRadius(20).backgroundColor(Ui.PANEL).alignItems(HorizontalAlign.Start)
+                Column({ space: 12 }) {
+                  Row() {
+                    Text('连接与维护').fontSize(17).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
+                    Blank()
+                    Button(this.showConnectionSettings ? '收起' : '设置').height(44).fontSize(12).backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
+                      .onClick(() => { this.showConnectionSettings = !this.showConnectionSettings; })
+                  }.width('100%')
+                  Text(this.getConnectionText()).fontSize(13).fontColor(Ui.MUTED)
+                  Text('配对码 ' + this.pairCode).fontSize(22).fontWeight(FontWeight.Bold).fontColor(Ui.ACCENT)
+                  Text(this.serverIpStatusText).fontSize(13).fontColor(Ui.MUTED)
+                  if (this.showConnectionSettings) {
+                    Text('通信端口').fontSize(12).fontColor(Ui.MUTED)
+                    TextInput({ text: this.listenPortText, placeholder: '监听端口' }).height(44).backgroundColor(Ui.TILE).fontColor(Ui.TEXT).placeholderColor(Ui.MUTED)
+                      .enabled(this.connectionState !== ConnectionState.CONNECTED)
+                      .onChange((value: string) => { this.listenPortText = value; })
+                    Button('刷新本机地址').height(44).width('100%').backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
+                      .onClick(() => { this.refreshServerIpAddress(); })
+                  }
+                  Button('开启 A/B 配对').height(46).width('100%').backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
+                    .enabled(this.connectionState !== ConnectionState.CONNECTED).onClick(() => { this.startLanProbe(); })
+                  if (this.lanProbeText.length > 0) { Text(this.lanProbeText).fontSize(12).fontColor(Ui.MUTED) }
+                  if (this.cloudSyncText.length > 0) { Text(this.cloudSyncText).fontSize(12).fontColor(Ui.MUTED) }
+                  if (this.showConnectionSettings && this.forestSnapshotText.length > 0) {
+                    Button('恢复本地森林快照').height(44).width('100%').backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
+                      .enabled(!this.isSessionRunning).onClick(() => { this.restoreForestSnapshot(); })
+                  }
+                }.width('100%').padding(20).borderRadius(20).backgroundColor(Ui.PANEL).alignItems(HorizontalAlign.Start)
+              }.width('100%').margin({ bottom: 16 })
             }
-
-            Row({ space: 8 }) {
-              Text(this.serverIpStatusText)
-                .layoutWeight(1)
-                .fontSize(15)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.serverIpAddress.length > 0 ? '#2D7A4F' : '#B45309')
-
-              Button('🔄 刷新')
-                .height(36)
-                .fontSize(12)
-                .fontColor('#2D5A3D')
-                .backgroundColor('rgba(45,90,61,0.08)')
-                .borderRadius(8)
-                .onClick(() => {
-                  this.refreshServerIpAddress();
-                })
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Center)
-
-            TextInput({ text: this.listenPortText, placeholder: '监听端口' })
-              .height(40)
-              .borderRadius(8)
-              .backgroundColor('#FFFFFF')
-              .placeholderColor('rgba(0,0,0,0.25)')
-              .padding({ left: 12 })
-
-            Button('📡 启动局域网探测')
-              .height(40)
-              .width('100%')
-              .fontColor('#FFFFFF')
-              .backgroundColor('#2D7A4F')
-              .borderRadius(8)
-              .onClick(() => {
-                this.startLanProbe();
-              })
-
-            Text(this.lanProbeText)
-              .fontSize(12)
-              .fontColor(this.connectionState === ConnectionState.DISCONNECTED ? '#92400E' : '#166534')
-
-            Row({ space: 6 }) {
-              Text('📱')
-                .fontSize(12)
-              Text(`客户端: ${this.connectedClientCount}`)
-                .fontSize(13)
-                .fontColor('#6B7280')
-            }
-          }
-          .width('100%')
-          .padding(16)
-          .borderRadius(12)
-          .backgroundColor('rgba(245,249,245,0.75)')
-          .border({ width: 1, color: 'rgba(45,90,61,0.15)' })
-
-          // ══════════════════════════════════════
-          // 焦点状态指示器
-          // ══════════════════════════════════════
-          Column({ space: 10 }) {
-            Text('学习环境与沉浸休息').fontSize(18).fontWeight(FontWeight.Bold).fontColor('#174A35')
-            Text(this.bridgeText).fontSize(13).fontColor('#4B6355')
-            Text(this.bridgeEnvironment).fontSize(14).fontColor('#1F2937')
-            Row({ space: 8 }) {
-              Button(this.bridgeLed === null ? '补光 · 未知' : this.bridgeLed ? '关闭补光' : '开启补光')
-                .layoutWeight(1).height(40).backgroundColor('#39634E')
-                .enabled(this.bridgeReady && this.bridgeLed !== null && !this.bridgeControlBusy)
-                .onClick(() => { this.controlEnvironment('led', this.bridgeLed); })
-              Button(this.bridgeFan === null ? '通风 · 未知' : this.bridgeFan ? '关闭通风' : '开启通风')
-                .layoutWeight(1).height(40).backgroundColor('#39634E')
-                .enabled(this.bridgeReady && this.bridgeFan !== null && !this.bridgeControlBusy)
-                .onClick(() => { this.controlEnvironment('fan', this.bridgeFan); })
-            }.width('100%')
-            Button(this.isRestMode ? '返回学习 · 任务保持暂停' : '进入休息 / VR 模式')
-              .width('100%').height(42).backgroundColor('#174A35')
-              .onClick(() => { this.toggleRestMode(); })
-            if (this.isRestMode) {
-              Text('学习观察已暂停。摘下 VR 后返回，并点击继续学习。').fontSize(12).fontColor('#5F6F62')
-            }
-          }.width('100%').padding(16).borderRadius(12).backgroundColor('rgba(241,248,238,0.92)')
-
-          if (this.isTaskReceived) {
-            Row({ space: 10 }) {
-              Row({ space: 6 }) {
-                Column()
-                  .width(10)
-                  .height(10)
-                  .borderRadius(5)
-                  .backgroundColor(this.getFocusStateDotColor())
-
-                Text(this.getCurrentStateText())
-                  .fontSize(15)
-                  .fontColor(this.getFocusStateDotColor())
-              }
-
-              Blank()
-
-              if (this.isSessionRunning) {
-                Text('▶ 运行中')
-                  .fontSize(12)
-                  .fontColor('#166534')
-                  .backgroundColor('rgba(22,101,52,0.15)')
-                  .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-                  .borderRadius(4)
-              } else {
-                Text(this.isSessionFinished ? '✅ 已完成' : '⏸ 已暂停')
-                  .fontSize(12)
-                  .fontColor('#92400E')
-                  .backgroundColor('rgba(146,64,14,0.15)')
-                  .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-                  .borderRadius(4)
-              }
-            }
-            .width('100%')
-            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-            .borderRadius(10)
-            .backgroundColor('rgba(255,255,255,0.06)')
-          }
-
-          // ══════════════════════════════════════
-          // 任务信息 + 倒计时卡片
-          // ══════════════════════════════════════
-          if (this.isTaskReceived) {
-            Column({ space: 10 }) {
-              if (this.taskName.length > 0 && this.taskName !== 'Waiting task') {
-                Row({ space: 6 }) {
-                  Text('📌')
-                    .fontSize(14)
-                  Text(this.taskName)
-                    .fontSize(15)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor('#1F2937')
-                }
-                .width('100%')
-              }
-
-              Text(this.formatTime(this.remainSeconds))
-                .fontSize(48)
-                .fontWeight(FontWeight.Bold)
-                .fontColor('#FFFFFF')
-                .width('100%')
-                .textAlign(TextAlign.Center)
-
-              Text(`计划: ${this.formatTime(this.planSeconds)}`)
-                .fontSize(13)
-                .fontColor('rgba(255,255,255,0.5)')
-                .width('100%')
-                .textAlign(TextAlign.Center)
-
-              if (this.planSeconds > 0) {
-                Column() {
-                  Row()
-                    .width(`${Math.min(this.remainSeconds / this.planSeconds * 100, 100)}%`)
-                    .height(6)
-                    .backgroundColor(this.remainSeconds > 300 ? '#3B82F6' : '#F59E0B')
-                    .borderRadius(3)
-                }
-                .width('100%')
-                .height(6)
-                .backgroundColor('#E5E7EB')
-                .borderRadius(3)
-              }
-            }
-            .width('100%')
-            .padding(16)
-            .borderRadius(12)
-            .backgroundColor('rgba(255,255,255,0.08)')
-            .border({ width: 1, color: 'rgba(74,222,128,0.15)' })
-
-          // ══════════════════════════════════════
-          // 树木成长卡片
-          // ══════════════════════════════════════
-            Column({ space: 12 }) {
-              Row({ space: 6 }) {
-                Text('🌳')
-                  .fontSize(20)
-                Text('当前树木')
-                  .fontSize(18)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor('#FFFFFF')
-              }
-              .width('100%')
-
-              Text(this.getTreeShapeText())
-                .fontSize(20)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.treeMood === TreeMood.HEALTHY ? '#4ADE80' : '#FCD34D')
-                .width('100%')
-                .textAlign(TextAlign.Center)
-
-              Column() {
-                Canvas(this.pixelTreeContext)
-                  .width(180)
-                  .height(180)
-                  .onReady(() => {
-                    this.drawPixelTree();
-                  })
-              }
-              .width('100%')
-              .alignItems(HorizontalAlign.Center)
-
-              Text(this.getTreeText())
-                .fontSize(16)
-                .fontWeight(FontWeight.Medium)
-                .fontColor('rgba(255,255,255,0.7)')
-                .width('100%')
-                .textAlign(TextAlign.Center)
-              Column({ space: 4 }) {
-                Row({ space: 6 }) {
-                  Text('📈 成长')
-                    .fontSize(13)
-                    .fontColor('#6B7280')
-                  Blank()
-                  Text(`${Math.round(this.growthScore)}`)
-                    .fontSize(14)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor('#3B82F6')
-                }
-                .width('100%')
-
-                Row() {
-                  Column()
-                    .width(`${this.getGrowthPercent()}%`)
-                    .height(16)
-                    .backgroundColor('#3B82F6')
-                    .borderRadius({ topLeft: 8, bottomLeft: 8 })
-                }
-                .width('100%')
-                .height(16)
-                .backgroundColor('#DBEAFE')
-                .borderRadius(8)
-
-                Stack({ alignContent: Alignment.Start }) {
-                  Text('🌱')
-                    .fontSize(10)
-                    .position({ left: '0%' })
-                  Text('🌿')
-                    .fontSize(10)
-                    .position({ left: '10%' })
-                  Text('🌳')
-                    .fontSize(10)
-                    .position({ left: '30%' })
-                  Text('🌲')
-                    .fontSize(10)
-                    .position({ left: '70%' })
-                }
-                .width('100%')
-                .height(14)
-                .padding({ left: 2, right: 2 })
-              }
-              .width('100%')
-
-              // 健康进度条
-              Column({ space: 4 }) {
-                Row({ space: 6 }) {
-                  Text('❤️ 健康')
-                    .fontSize(13)
-                    .fontColor('#6B7280')
-                  Blank()
-                  Text(`${Math.round(this.healthScore)}`)
-                    .fontSize(14)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(this.getHealthBarColor())
-                }
-                .width('100%')
-
-                Row() {
-                  Column()
-                    .width(`${this.getHealthPercent()}%`)
-                    .height(16)
-                    .linearGradient({
-                      direction: GradientDirection.Right,
-                      colors: [['#78716C', 0], ['#D97706', 0.33], ['#A3E635', 0.66], ['#22C55E', 1]]
-                    })
-                    .borderRadius({ topLeft: 8, bottomLeft: 8 })
-                }
-                .width('100%')
-                .height(16)
-                .backgroundColor('#F3F4F6')
-                .borderRadius(8)
-
-                Row({ space: 0 }) {
-                  Text('🖤')
-                    .fontSize(10)
-                  Blank()
-                  Text('🧡')
-                    .fontSize(10)
-                  Blank()
-                  Text('💛')
-                    .fontSize(10)
-                  Blank()
-                  Text('❤️')
-                    .fontSize(10)
-                }
-                .width('100%')
-                .padding({ left: 2, right: 2 })
-              }
-              .width('100%')
-            }
-            .width('100%')
-            .padding(16)
-            .borderRadius(16)
-            .backgroundColor('rgba(255,255,255,0.06)')
-            .border({ width: 1, color: 'rgba(74,222,128,0.12)' })
-          }
-
-          // ══════════════════════════════════════
-          // 专注森林面板
-          // ══════════════════════════════════════
+          }.width('100%')
           Column({ space: 12 }) {
-            Row({ space: 6 }) {
-              Text('🌲')
-                .fontSize(20)
-              Text('专注森林')
-                .fontSize(18)
-                .fontWeight(FontWeight.Bold)
-                .fontColor('#1F2937')
-            }
-            .width('100%')
-
-            Row({ space: 8 }) {
-              Text('🌳 密度')
-                .fontSize(14)
-                .fontColor('#6B7280')
-              Text(ForestService.getDensityText(this.totalTrees, this.healthyTrees))
-                .fontSize(18)
-                .fontWeight(FontWeight.Bold)
-                .fontColor('#15803D')
-            }
-            .width('100%')
-            .padding(12)
-            .borderRadius(10)
-            .backgroundColor('rgba(240,253,244,0.75)')  // #F0FDF4
-
-            Row({ space: 8 }) {
-              Column({ space: 4 }) {
-                Text('🌲')
-                  .fontSize(22)
-                Text(`${this.totalTrees}`)
-                  .fontSize(22)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor('#1F2937')
-                Text('总数')
-                  .fontSize(11)
-                  .fontColor('#6B7280')
-              }
-              .layoutWeight(1)
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor('rgba(239,246,255,0.75)')  // #EFF6FF
-              .alignItems(HorizontalAlign.Center)
-
-              Column({ space: 4 }) {
-                Text('💚')
-                  .fontSize(22)
-                Text(`${this.healthyTrees}`)
-                  .fontSize(22)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor('#15803D')
-                Text('健康')
-                  .fontSize(11)
-                  .fontColor('#6B7280')
-              }
-              .layoutWeight(1)
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor('rgba(240,253,244,0.75)')  // #F0FDF4
-              .alignItems(HorizontalAlign.Center)
-
-              Column({ space: 4 }) {
-                Text('🍂')
-                  .fontSize(22)
-                Text(`${this.witheredTrees}`)
-                  .fontSize(22)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor('#D97706')
-                Text('枯萎')
-                  .fontSize(11)
-                  .fontColor('#6B7280')
-              }
-              .layoutWeight(1)
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor('rgba(255,251,235,0.75)')  // #FFFBEB
-              .alignItems(HorizontalAlign.Center)
-
-              Column({ space: 4 }) {
-                Text('💤')
-                  .fontSize(22)
-                Text(`${this.dormantTrees}`)
-                  .fontSize(22)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor('#78716C')
-                Text('休眠')
-                  .fontSize(11)
-                  .fontColor('#6B7280')
-              }
-              .layoutWeight(1)
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor('rgba(245,245,244,0.75)')  // #F5F5F4
-              .alignItems(HorizontalAlign.Center)
-            }
-            .width('100%')
-
-            if (this.totalTrees > 0) {
-              Column({ space: 4 }) {
-                Row({ space: 6 }) {
-                  Text('📊 森林健康度')
-                    .fontSize(13)
-                    .fontColor('#6B7280')
-                  Blank()
-                  Text(`${this.healthyTrees}/${this.totalTrees}`)
-                    .fontSize(13)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor('#15803D')
-                }
-                .width('100%')
-
-                Column() {
-                  Column()
-                    .width(`${this.totalTrees > 0 ? this.healthyTrees / this.totalTrees * 100 : 0}%`)
-                    .height(8)
-                    .backgroundColor('#22C55E')
-                    .borderRadius({ topLeft: 4, bottomLeft: 4 })
-                }
-                .width('100%')
-                .height(8)
-                .backgroundColor('#E5E7EB')
-                .borderRadius(4)
-              }
-              .width('100%')
-            }
-
-            Row({ space: 6 }) {
-              Text('⏱')
-                .fontSize(16)
-              Text('专注总时长')
-                .fontSize(14)
-                .fontColor('#6B7280')
+            Row() {
+              Text('学习记录与本轮统计').fontSize(18).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
               Blank()
-              Text(`${this.formatTime(this.totalForestFocusedSeconds)}`)
-                .fontSize(16)
-                .fontWeight(FontWeight.Bold)
-                .fontColor('#374151')
-            }
-            .width('100%')
-
-            Row({ space: 6 }) {
-              Text('🏆')
-                .fontSize(16)
-              Text(this.lastRewardText !== '还没有树' ? this.lastRewardText : '🌲 已有森林')
-                .fontSize(14)
-                .fontColor('#6B7280')
-            }
-            .width('100%')
-
-            Text(ForestVisualService.getForestVisualText(this.totalTrees, this.healthyTrees, this.witheredTrees, this.deadTrees, this.dormantTrees))
-              .fontSize(13)
-              .fontColor('#374151')
-          }
-          .width('100%')
-          .padding(16)
-          .borderRadius(12)
-          .backgroundColor('rgba(248,235,233,0.75)')  // #f8ebe9
-
-          // ══════════════════════════════════════
-          // 最近树木列表
-          // ══════════════════════════════════════
-          if (this.treeRecords.length > 0) {
-            Column({ space: 8 }) {
-              Row({ space: 6 }) {
-                Text('📋')
-                  .fontSize(18)
-                Text('最近树木')
-                  .fontSize(18)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor('#1F2937')
-              }
-              .width('100%')
-
+              Button(this.showSessionDetails ? '收起' : '查看').height(44).backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
+                .onClick(() => { this.showSessionDetails = !this.showSessionDetails; })
+            }.width('100%')
+            if (this.showSessionDetails) {
+              Text(`学习 ${this.formatTime(this.focusedSeconds)} · 偏离 ${this.formatTime(this.distractedSeconds)} · 离席 ${this.formatTime(this.awaySeconds)}`)
+                .fontSize(14).fontColor(Ui.TEXT)
+              Text(`已判定专注率 ${this.getFocusRate()} · 待确认 ${this.formatTime(this.unconfirmedSeconds)}`)
+                .fontSize(14).fontColor(Ui.MUTED)
+              Text('待确认时长不计入成长与已判定专注率。').fontSize(12).fontColor(Ui.MUTED)
+              if (this.sessionReportText.length > 0) { Text(this.sessionReportText).fontSize(14).fontColor(Ui.TEXT).lineHeight(23) }
+              if (this.aiReportText.length > 0) { Text(this.aiReportText).fontSize(14).fontColor(Ui.MUTED).lineHeight(23) }
               ForEach(this.treeRecords, (record: TreeRecord) => {
-                Row({ space: 6 }) {
-                  Text('🌲')
-                    .fontSize(14)
-                  Text(SessionHistoryService.getRecordText(record))
-                    .fontSize(13)
-                    .fontColor('#374151')
-                }
-                .width('100%')
-                .padding(8)
-                .borderRadius(8)
-                .backgroundColor('rgba(248,235,233,0.75)')  // #f8ebe9
-              }, (record: TreeRecord) => `${record.createdAt}`)
+                Text(SessionHistoryService.getRecordText(record)).fontSize(14).fontColor(Ui.TEXT).padding(14).width('100%').borderRadius(12).backgroundColor(Ui.TILE)
+              }, (record: TreeRecord) => record.createdAt.toString() + record.taskName)
+              if (this.treeRecords.length === 0) { Text('完成任务后，在这里查看学习记录。').fontSize(13).fontColor(Ui.MUTED) }
             }
-            .width('100%')
-            .padding(16)
-            .borderRadius(12)
-            .backgroundColor('rgba(248,235,233,0.75)')  // #f8ebe9
-          }
-
-          // ══════════════════════════════════════
-          // 控制按钮
-          // ══════════════════════════════════════
-          if (this.isTaskReceived) {
-            Row({ space: 10 }) {
-              Button('▶ 开始')
-                .layoutWeight(1)
-                .height(44)
-                .backgroundColor('#15803D')
-                .onClick(() => {
-                  this.sendServerCommand('resume');
-                })
-
-              Button('⏸ 暂停')
-                .layoutWeight(1)
-                .height(44)
-                .backgroundColor('#6B7280')
-                .onClick(() => {
-                  this.sendServerCommand('pause');
-                })
-
-              Button('🔄 重置')
-                .layoutWeight(1)
-                .height(44)
-                .backgroundColor('#374151')
-                .onClick(() => {
-                  this.sendServerCommand('reset');
-                })
-            }
-            .width('100%')
-
-            Row({ space: 10 }) {
-              Button('⏸ 命令暂停')
-                .layoutWeight(1)
-                .height(44)
-                .backgroundColor('#92400E')
-                .onClick(() => {
-                  this.sendServerCommand('pause');
-                })
-
-              Button('▶ 命令继续')
-                .layoutWeight(1)
-                .height(44)
-                .onClick(() => {
-                  this.sendServerCommand('resume');
-                })
-            }
-            .width('100%')
-
-            Button('✅ 结束会话')
-              .width('100%')
-              .height(44)
-              .backgroundColor('#15803D')
-              .onClick(() => {
-                this.finishSession();
-              })
-
-            // ══════════════════════════════════════
-            // 会话统计
-            // ══════════════════════════════════════
-            Column({ space: 12 }) {
-              Row({ space: 6 }) {
-                Text('📊')
-                  .fontSize(18)
-                Text('会话统计')
-                  .fontSize(18)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor('#1F2937')
-              }
-              .width('100%')
-
-              Row({ space: 8 }) {
-                Column({ space: 4 }) {
-                  Text('🎯')
-                    .fontSize(20)
-                  Text(this.formatTime(this.focusedSeconds))
-                    .fontSize(16)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor('#15803D')
-                  Text('专注')
-                    .fontSize(11)
-                    .fontColor('#6B7280')
-                }
-                .layoutWeight(1)
-                .padding(12)
-                .borderRadius(10)
-                .backgroundColor('rgba(240,253,244,0.75)')  // #F0FDF4
-                .alignItems(HorizontalAlign.Center)
-
-                Column({ space: 4 }) {
-                  Text('😰')
-                    .fontSize(20)
-                  Text(this.formatTime(this.distractedSeconds))
-                    .fontSize(16)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor('#D97706')
-                  Text('分心')
-                    .fontSize(11)
-                    .fontColor('#6B7280')
-                }
-                .layoutWeight(1)
-                .padding(12)
-                .borderRadius(10)
-                .backgroundColor('rgba(255,251,235,0.75)')  // #FFFBEB
-                .alignItems(HorizontalAlign.Center)
-              }
-              .width('100%')
-
-              Row({ space: 8 }) {
-                Column({ space: 4 }) {
-                  Text('🚶')
-                    .fontSize(20)
-                  Text(this.formatTime(this.awaySeconds))
-                    .fontSize(16)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor('#EF4444')
-                  Text('离开')
-                    .fontSize(11)
-                    .fontColor('#6B7280')
-                }
-                .layoutWeight(1)
-                .padding(12)
-                .borderRadius(10)
-                .backgroundColor('rgba(254,226,226,0.75)')  // #FEE2E2
-                .alignItems(HorizontalAlign.Center)
-
-                Column({ space: 4 }) {
-                  Text('💯')
-                    .fontSize(20)
-                  Text(this.getFocusRate())
-                    .fontSize(16)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor('#3B82F6')
-                  Text('已判定专注率')
-                    .fontSize(11)
-                    .fontColor('#6B7280')
-                }
-                .layoutWeight(1)
-                .padding(12)
-                .borderRadius(10)
-                .backgroundColor('rgba(239,246,255,0.75)')  // #EFF6FF
-                .alignItems(HorizontalAlign.Center)
-              }
-              .width('100%')
-
-              Text('待确认时长：' + this.formatTime(this.unconfirmedSeconds) + '，不计入成长与专注率')
-                .fontSize(11)
-                .fontColor('#6B7280')
-
-              Row({ space: 8 }) {
-                Text('⚠️')
-                  .fontSize(14)
-                Text('异常次数')
-                  .fontSize(13)
-                  .fontColor('#6B7280')
-                Blank()
-                Text(`${this.abnormalCount}`)
-                  .fontSize(16)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.abnormalCount > 5 ? '#EF4444' : '#6B7280')
-              }
-              .width('100%')
-              .padding(12)
-              .borderRadius(10)
-              .backgroundColor('rgba(254,242,242,0.75)')  // #FEF2F2
-            }
-            .width('100%')
-            .padding(16)
-            .borderRadius(12)
-            .backgroundColor('rgba(248,235,233,0.75)')  // #f8ebe9
-
-            if (this.sessionReportText.length > 0) {
-              Column({ space: 6 }) {
-                Row({ space: 4 }) {
-                  Text('📝')
-                    .fontSize(14)
-                  Text('会话报告')
-                    .fontSize(14)
-                    .fontColor('#374151')
-                    .fontWeight(FontWeight.Bold)
-                }
-                .width('100%')
-
-                Text(this.sessionReportText)
-                  .fontSize(12)
-                  .fontColor('#374151')
-              }
-              .width('100%')
-              .padding(12)
-              .borderRadius(10)
-              .backgroundColor('rgba(248,235,233,0.75)')  // #f8ebe9
-            }
-          } else {
-            Column({ space: 8 }) {
-              Text('⏳')
-                .fontSize(36)
-              Text('等待学习节点发送任务...')
-                .fontSize(13)
-                .fontColor('#374151')
-            }
-            .width('100%')
-            .padding(24)
-            .alignItems(HorizontalAlign.Center)
-          }
-
-          // ══════════════════════════════════════
-          // 云同步状态 + 森林快照
-          // ══════════════════════════════════════
-          if (this.cloudSyncText.length > 0) {
-            Column({ space: 6 }) {
-              Row({ space: 6 }) {
-                Text('☁️')
-                  .fontSize(14)
-                Text(this.cloudSyncText)
-                  .fontSize(12)
-                  .fontColor('#6B7280')
-              }
-              .width('100%')
-            }
-            .width('100%')
-            .padding(10)
-            .borderRadius(10)
-            .backgroundColor('rgba(240,249,255,0.75)')  // #F0F9FF
-          }
-
-          if (this.forestSnapshotText.length > 0) {
-            Column({ space: 6 }) {
-              Text('💾 森林快照')
-                .fontSize(16)
-                .fontWeight(FontWeight.Bold)
-                .fontColor('#1F2937')
-
-              Text(this.forestSnapshotText)
-                .fontSize(10)
-                .fontColor('#374151')
-
-              Button('🔁 恢复快照')
-                .height(40)
-                .width('100%')
-                .onClick(() => {
-                  this.restoreForestSnapshot();
-                })
-            }
-            .width('100%')
-            .padding(12)
-            .borderRadius(12)
-            .backgroundColor('rgba(240,253,244,0.75)')  // #F0FDF4
-          }
-        }
-        .width('100%')
-      }
-      .width('100%')
-      .height('100%')
-      .scrollable(ScrollDirection.Vertical)
-    }
-    .width('100%')
-    .height('100%')
+          }.width('100%').padding(20).borderRadius(20).backgroundColor(Ui.PANEL).alignItems(HorizontalAlign.Start)
+          Text('B 端记录成长与环境反馈 · 手机展示成果森林与沉浸休息').fontSize(12).fontColor(Ui.MUTED).width('100%')
+        }.width('100%').constraintSize({ maxWidth: 1240 }).padding(20).alignItems(HorizontalAlign.Start)
+      }.width('100%').height('100%').edgeEffect(EdgeEffect.None)
+    }.width('100%').height('100%').backgroundColor(Ui.BACKGROUND)
   }
 }

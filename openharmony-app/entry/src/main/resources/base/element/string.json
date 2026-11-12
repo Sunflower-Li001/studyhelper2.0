@@ -14,7 +14,7 @@
     },
     {
       "name": "camera_permission_reason",
-      "value": "Camera is used for local study focus preview and attention state sensing."
+      "value": "用于预览学习画面，并在启用观察时分析可见学习行为。"
     },
     {
       "name": "StudyInputMethod_desc",
