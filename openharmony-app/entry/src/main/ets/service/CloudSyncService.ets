@@ -4,6 +4,7 @@ import { ForestState } from '../model/ForestState';
 import { TreeRecord } from '../model/TreeRecord';
 import { ForestSnapshot } from '../model/ForestSnapshot';
 import { CLOUD_HOST as DEPLOYMENT_CLOUD_HOST } from './LocalDeploymentConfig';
+import { CLOUD_API_TOKEN, BRIDGE_TOKEN } from './LocalBridgeConfig';
 
 export interface CloudData {
   snapshot: ForestSnapshot;
@@ -34,7 +35,8 @@ export class CloudSyncService {
       const response: http.HttpResponse = await httpRequest.request(url, {
         method: http.RequestMethod.POST,
         header: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'Authorization': CloudSyncService.authorization()
         },
         extraData: JSON.stringify(snapshotObj),
         connectTimeout: 10000,
@@ -60,6 +62,7 @@ export class CloudSyncService {
 
       const response: http.HttpResponse = await httpRequest.request(url, {
         method: http.RequestMethod.GET,
+        header: { 'Authorization': CloudSyncService.authorization() },
         connectTimeout: 10000,
         readTimeout: 10000,
         expectDataType: http.HttpDataType.OBJECT
@@ -94,11 +97,17 @@ export class CloudSyncService {
     return result;
   }
 
+  private static authorization(): string {
+    const token: string = CLOUD_API_TOKEN || BRIDGE_TOKEN;
+    return token.length > 0 ? `Bearer ${token}` : '';
+  }
+
   static async checkConnection(): Promise<boolean> {
     const httpRequest: http.HttpRequest = http.createHttp();
     try {
       const response: http.HttpResponse = await httpRequest.request(`${CloudSyncService.CLOUD_HOST}/api/status`, {
         method: http.RequestMethod.GET,
+        header: { 'Authorization': CloudSyncService.authorization() },
         connectTimeout: 5000,
         readTimeout: 5000
       });

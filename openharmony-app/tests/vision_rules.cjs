@@ -491,6 +491,27 @@ function pageMethod(file, name, globals = {}) {
       assert.equal((await work).signal,D.UNKNOWN);assert.equal(initializations,0);
     }finally{localNative.initialize=original;}
   });
+  await test('Local JPEG facade forwards owned RGBA/stride, releases image resources and rejects a late frame', async () => {
+    const {LocalYoloAnalyzer:Y}=load('LocalYoloAnalyzer');const local=new Y();let releases=0,finish;
+    const originalSource=imageKit.image.createImageSource,originalInit=localNative.initialize,originalInfer=localNative.infer;
+    const result=JSON.stringify({backend:'rknn',elapsedMs:1,detections:[{classId:2,score:.9,box:[0,0,2,1]}]});
+    try{
+      local.configure({resourceManager:{getRawFileContent:async()=>new Uint8Array([99,1,2,99]).subarray(1,3)}});
+      localNative.initialize=async(model,classes)=>{assert.deepEqual([...new Uint8Array(model)],[1,2]);assert.equal(classes,7);return '{}';};
+      imageKit.image.createImageSource=buffer=>{
+        assert.deepEqual([...new Uint8Array(buffer)],[1,2,3]);
+        return {createPixelMap:async options=>{assert.equal(options.desiredPixelFormat,3);return {
+          getImageInfo:async()=>({size:{width:2,height:1}}),getBytesNumberPerRow:()=>12,getPixelBytesNumber:()=>12,
+          readPixelsToBuffer:async pixels=>new Uint8Array(pixels).set([255,0,0,255,0,255,0,255,99,99,99,99]),release:async()=>{releases++;}
+        };},release:async()=>{releases++;}};
+      };
+      localNative.infer=async(pixels,...geometry)=>{assert.deepEqual(geometry,[2,1,12,0]);assert.equal(pixels.byteLength,12);return result;};
+      assert.equal((await local.analyze('AQID',321)).signal,D.DISTRACTED);assert.equal(releases,2);
+      localNative.infer=()=>new Promise(resolve=>{finish=resolve;});
+      const work=local.analyze('AQID',322);while(!finish)await new Promise(resolve=>setImmediate(resolve));
+      local.reset();finish(result);assert.equal((await work).signal,D.UNKNOWN);assert.equal(releases,4);
+    }finally{imageKit.image.createImageSource=originalSource;localNative.initialize=originalInit;localNative.infer=originalInfer;local.reset();}
+  });
   const liveFixturePath=path.join(root,'tests/fixtures/deepseek_responses.json');
   if (fs.existsSync(liveFixturePath)) await test('Authorized live responses pass the app parser without treating an empty camera as learning', () => {
     const fixtures=JSON.parse(fs.readFileSync(liveFixturePath,'utf8'));

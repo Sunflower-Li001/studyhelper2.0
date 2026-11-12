@@ -26,6 +26,8 @@ test-results/
 *.hex
 *.o
 *.obj
+*.lst
+/iot-firmware/*/xAPP/MDK-ARM/xAPP/
 *.hap
 *.hsp
 *.app

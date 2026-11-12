@@ -80,7 +80,10 @@ def postprocess(output, original_size, transform, confidence=.25, iou=.45):
 
 def conservative_signal(detections):
     # These weights have no reading/writing class, so they cannot prove learning.
-    return 'distracted' if any(d['class_name'] in CLASSES[1:] for d in detections) else 'unknown'
+    if len(detections) != 1:
+        return 'unknown'
+    detection = detections[0]
+    return 'distracted' if detection['score'] >= .7 and detection['class_name'] in {'play_phone', 'turn_around', 'sleep'} else 'unknown'
 
 
 def inspect_model(path):

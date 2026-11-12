@@ -7,7 +7,7 @@ const forbiddenNames=new Set(['LocalAiConfig.ets','LocalDeploymentConfig.ets','L
 const failures=[];
 for(const name of files){
   const pieces=name.split('/'),base=pieces.at(-1);
-  if(forbiddenNames.has(base)||name==='openharmony-app/build-profile.json5'||/\.(p12|pfx|jks|keystore|cer|p7b|key|pem|hap|hsp|rknn)$/i.test(name)
+  if(forbiddenNames.has(base)||name==='openharmony-app/build-profile.json5'||/\.(p12|pfx|jks|keystore|cer|p7b|key|pem|hap|hsp|rknn|axf|hex|lst|crf|map)$/i.test(name)||/\/MDK-ARM\/xAPP\//.test(name)
     ||pieces.some(piece=>['node_modules','oh_modules','dist','build','test-results','private_data','artifacts'].includes(piece))){failures.push(name+': local/private/generated file');continue;}
   const file=path.join(root,name);
   if(!fs.existsSync(file)){failures.push(name+': missing file');continue;}

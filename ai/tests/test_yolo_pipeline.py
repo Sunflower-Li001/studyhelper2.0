@@ -40,6 +40,11 @@ class PipelineTests(unittest.TestCase):
         output[0, 5, 2] = .85
         self.assertEqual(len(postprocess(output, (640, 640), (1, 0, 0))), 2)
 
+    def test_ambiguous_low_confidence_or_multiple_people_do_not_receive_a_state(self):
+        for detections in [[{'class_name':'play_phone','score':.5}], [{'class_name':'stand','score':.95}],
+                           [{'class_name':'play_phone','score':.95}] * 2]:
+            self.assertEqual(conservative_signal(detections),'unknown')
+
     def test_raw_quantized_or_nonfinite_outputs_are_rejected(self):
         for output in [np.zeros((1, 11, 1), dtype=np.int8), np.full((1, 11, 1), np.nan), np.zeros((1, 84, 8400))]:
             with self.assertRaises(ValueError):

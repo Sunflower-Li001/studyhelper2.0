@@ -1,230 +1,95 @@
-/**
- * 智学陪伴 - 云同步 + 语音识别服务端
- * 部署方式：Node.js >= 18
- *
- * 启动命令：
- *   npm install
- *   node server.js
- *
- * API 文档：
- *   POST /api/save/:deviceId    — 保存森林快照
- *   GET  /api/load/:deviceId    — 读取森林快照
- *   GET  /api/list/:deviceId    — 读取设备所有快照列表
- *   GET  /api/status            — 服务健康检查
- *   POST /api/stt               — 语音转文字（接收 pcm 音频）
- *   GET  /api/stt/model         — 下载语音模型进度查询
- */
-const http = require('node:http');
-const fs = require('node:fs');
-const path = require('node:path');
-const {createBridge} = require('./bridge');
-
-const PORT = Number(process.env.PORT || 8081);
-const HOST = process.env.HOST || '127.0.0.1';
-const bridge = createBridge({mode: process.env.BRIDGE_MODE || 'off', room: process.env.BRIDGE_ROOM || 'studio-01',
-  token: process.env.BRIDGE_TOKEN || '', lightPolicy: process.env.BRIDGE_LIGHT_POLICY === 'true',
-  mqttUrl: process.env.MQTT_URL, mqttUser: process.env.MQTT_USERNAME, mqttPassword: process.env.MQTT_PASSWORD});
-const DATA_DIR = path.join(__dirname, 'data');
-const MODEL_DIR = path.join(__dirname, 'model');
-
-// 确保数据目录存在
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+/** Forest snapshots and study-environment bridge. Node >=22.12. */
+const http=require('node:http');
+const fs=require('node:fs');
+const path=require('node:path');
+const crypto=require('node:crypto');
+const {createBridge}=require('./bridge');
+const counts=['totalTrees','healthyTrees','witheredTrees','deadTrees','dormantTrees','totalFocusedSeconds'];
+const recordCounts=['createdAt','focusedSeconds','distractedSeconds','awaySeconds','focusRate'];
+const count=value=>Number.isSafeInteger(value)&&value>=0;
+const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const failure=(status,message)=>Object.assign(new Error(message),{status});
+function snapshot(value){
+  if(!object(value)||!object(value.forestState)||!Array.isArray(value.records)||value.records.length>100||!count(value.updatedAt)
+    ||counts.some(key=>!count(value.forestState[key])))throw failure(400,'Invalid forest snapshot');
+  const records=value.records.map(row=>{
+    if(!object(row)||typeof row.taskName!=='string'||row.taskName.length>200||typeof row.rewardLevel!=='string'||row.rewardLevel.length>50
+      ||recordCounts.some(key=>!count(row[key]))||row.focusRate>100||(row.unconfirmedSeconds!==undefined&&!count(row.unconfirmedSeconds)))throw failure(400,'Invalid forest record');
+    return Object.fromEntries(['taskName','rewardLevel',...recordCounts,...(row.unconfirmedSeconds===undefined?[]:['unconfirmedSeconds'])].map(key=>[key,row[key]]));
+  });
+  return {forestState:Object.fromEntries(counts.map(key=>[key,value.forestState[key]])),records,updatedAt:value.updatedAt};
 }
-
-// ── 语音识别引擎（Vosk，延迟初始化）──
-let voskEngine = null;
-let voskModel = null;
-let modelReady = false;
-
-function initVosk() {
-  try {
-    const vosk = require('vosk');
-    if (fs.existsSync(MODEL_DIR)) {
-      voskModel = new vosk.Model(MODEL_DIR);
-      voskEngine = new vosk.Recognizer({ model: voskModel, sampleRate: 16000 });
-      modelReady = true;
-      console.log('  语音模型已加载');
-    } else {
-      console.log('  语音模型目录不存在: ' + MODEL_DIR);
-      console.log('  请从 https://alphacephei.com/vosk/models 下载模型');
-      console.log('  解压后放入 cloud-server/model/ 目录');
-    }
-  } catch (e) {
-    console.log('  Vosk 未安装，STT 不可用 — 使用回退模式');
-    console.log('  点击 🎤 会直接写入测试文字');
-  }
+function json(res,status,value){
+  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':'*',
+    'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization'});
+  res.end(JSON.stringify(value));
 }
-
-// 在启动时尝试初始化
-initVosk();
-
-function getSnapshotDir(deviceId) {
-  const safe = deviceId.replace(/[^a-zA-Z0-9_-]/g, '');
-  const dir = path.join(DATA_DIR, safe);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  return dir;
-}
-
-function getSnapshotFiles(deviceId) {
-  const dir = getSnapshotDir(deviceId);
-  return fs.readdirSync(dir)
-    .filter(f => f.endsWith('.json'))
-    .sort()
-    .reverse();
-}
-
-function parseBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on('data', (chunk) => chunks.push(chunk));
-    req.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf-8');
-      try {
-        resolve(JSON.parse(raw));
-      } catch {
-        reject(new Error('invalid JSON'));
-      }
-    });
-    req.on('error', reject);
+function body(req){
+  return new Promise((resolve,reject)=>{
+    const chunks=[];let bytes=0,failed=false;
+    req.on('data',chunk=>{bytes+=chunk.length;if(bytes>1024*1024){if(!failed)reject(failure(413,'Snapshot body is too large'));failed=true;return;}if(!failed)chunks.push(chunk);});
+    req.on('end',()=>{if(failed)return;try{resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));}catch{reject(failure(400,'Invalid JSON'));}});
+    req.on('error',reject);
   });
 }
-
-function sendJson(res, statusCode, data) {
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
+function createCloudServer({dataDir=path.join(__dirname,'data'),token='',bridgeOptions={mode:'off'}}={}){
+  if(token&&(token.length<16||token.startsWith('YOUR_')))throw new Error('CLOUD_TOKEN must contain at least 16 private characters');
+  const bridge=createBridge(bridgeOptions);let lastId=0;
+  fs.mkdirSync(dataDir,{recursive:true});
+  const digest=value=>crypto.createHash('sha256').update(value).digest();
+  function directory(device){
+    if(!/^[a-zA-Z0-9_-]{1,64}$/.test(device))throw failure(400,'Invalid device ID');
+    const dir=path.join(dataDir,device);fs.mkdirSync(dir,{recursive:true});return dir;
+  }
+  const files=dir=>fs.readdirSync(dir).filter(name=>/^snapshot_\d+\.json$/.test(name)).sort((a,b)=>Number(b.slice(9,-5))-Number(a.slice(9,-5)));
+  const server=http.createServer(async(req,res)=>{
+    try{
+      if(await bridge.handle(req,res))return;
+      if(req.method==='OPTIONS')return json(res,204,null);
+      const pathname=new URL(req.url,'http://localhost').pathname;
+      if(req.method==='GET'&&pathname==='/health')return json(res,200,{status:'ok'});
+      const authorization=req.headers.authorization||'';
+      if(token&&(authorization.length>512||!crypto.timingSafeEqual(digest(authorization),digest('Bearer '+token))))return json(res,401,{error:'Cloud authentication required'});
+      if(req.method==='GET'&&pathname==='/api/status')return json(res,200,{status:'ok',uptime:process.uptime(),voice:'external-python-service'});
+      if(req.method==='POST'&&pathname==='/api/stt')return json(res,503,{error:'Use the separate voice service /asr endpoint; no transcript was generated'});
+      const match=pathname.match(/^\/api\/(save|load|list)\/([^/]+)$/);
+      if(!match)return json(res,404,{error:'Not found'});
+      let device;
+      try{device=decodeURIComponent(match[2]);}catch{throw failure(400,'Invalid device ID encoding');}
+      const dir=directory(device);
+      if(req.method==='POST'&&match[1]==='save'){
+        const value=snapshot(await body(req));lastId=Math.max(Date.now(),lastId+1);
+        while(fs.existsSync(path.join(dir,`snapshot_${lastId}.json`)))lastId++;
+        const file=path.join(dir,`snapshot_${lastId}.json`),temp=file+'.'+crypto.randomUUID()+'.tmp';
+        const saved={deviceId:device,id:lastId,createdAt:new Date(lastId).toISOString(),snapshot:value,savedAt:Date.now()};
+        try{fs.writeFileSync(temp,JSON.stringify(saved),{flag:'wx',mode:0o600});fs.renameSync(temp,file);}
+        finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
+        for(const old of files(dir).slice(50))fs.unlinkSync(path.join(dir,old));
+        return json(res,200,{success:true,deviceId:device,id:lastId,savedAt:saved.savedAt});
+      }
+      if(req.method==='GET'&&match[1]==='load'){
+        const latest=files(dir)[0];if(!latest)return json(res,404,{error:'No snapshot found',deviceId:device});
+        return json(res,200,JSON.parse(fs.readFileSync(path.join(dir,latest),'utf8')));
+      }
+      if(req.method==='GET'&&match[1]==='list'){
+        const snapshots=files(dir).map(name=>{const saved=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));return {id:saved.id,createdAt:saved.createdAt};});
+        return json(res,200,{deviceId:device,count:snapshots.length,snapshots});
+      }
+      return json(res,405,{error:'Method not allowed'});
+    }catch(error){if(!res.writableEnded)json(res,error.status||500,{error:error.status?error.message:'Cloud request failed'});}
   });
-  res.end(JSON.stringify(data));
+  server.requestTimeout=15000;server.headersTimeout=10000;server.on('close',()=>bridge.close());
+  return server;
 }
-
-const server = http.createServer(async (req, res) => {
-  if (await bridge.handle(req, res)) return;
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    });
-    return res.end();
-  }
-
-  const url = new URL(req.url, `http://${req.headers.host}`);
-  const pathname = url.pathname;
-
-  try {
-    if (req.method === 'GET' && pathname === '/api/status') {
-      return sendJson(res, 200, {
-        status: 'ok',
-        uptime: process.uptime(),
-        memoryUsage: process.memoryUsage().rss,
-      });
-    }
-
-    // ── 保存快照（每次保存都生成带时间戳的文件）──
-    if (req.method === 'POST' && pathname.startsWith('/api/save/')) {
-      const deviceId = pathname.replace('/api/save/', '');
-      if (!deviceId) {
-        return sendJson(res, 400, { error: 'missing deviceId' });
-      }
-      const body = await parseBody(req);
-      const dir = getSnapshotDir(deviceId);
-      const timestamp = Date.now();
-      const fileName = `snapshot_${timestamp}.json`;
-      const filePath = path.join(dir, fileName);
-      const data = JSON.stringify({
-        deviceId,
-        id: timestamp,
-        createdAt: new Date(timestamp).toISOString(),
-        snapshot: body,
-        savedAt: Date.now(),
-      });
-      fs.writeFileSync(filePath, data, 'utf-8');
-
-      // 保留最近 50 条，删除旧的
-      const files = getSnapshotFiles(deviceId);
-      while (files.length > 50) {
-        const oldFile = files.pop();
-        fs.unlinkSync(path.join(dir, oldFile));
-      }
-
-      return sendJson(res, 200, { success: true, deviceId, id: timestamp, savedAt: Date.now() });
-    }
-
-    // ── 读取最新快照（客户端用这个）──
-    if (req.method === 'GET' && pathname.startsWith('/api/load/')) {
-      const deviceId = pathname.replace('/api/load/', '');
-      if (!deviceId) {
-        return sendJson(res, 400, { error: 'missing deviceId' });
-      }
-      const files = getSnapshotFiles(deviceId);
-      if (files.length === 0) {
-        return sendJson(res, 404, { error: 'no snapshot found', deviceId });
-      }
-      const latestFile = path.join(getSnapshotDir(deviceId), files[0]);
-      const raw = fs.readFileSync(latestFile, 'utf-8');
-      const parsed = JSON.parse(raw);
-      return sendJson(res, 200, parsed);
-    }
-
-    // ── 读取设备所有快照列表 ──
-    if (req.method === 'GET' && pathname.startsWith('/api/list/')) {
-      const deviceId = pathname.replace('/api/list/', '');
-      if (!deviceId) {
-        return sendJson(res, 400, { error: 'missing deviceId' });
-      }
-      const files = getSnapshotFiles(deviceId);
-      const list = files.map((f) => {
-        const filePath = path.join(getSnapshotDir(deviceId), f);
-        const raw = fs.readFileSync(filePath, 'utf-8');
-        const parsed = JSON.parse(raw);
-        return { id: parsed.id, createdAt: parsed.createdAt };
-      });
-      return sendJson(res, 200, { deviceId, count: list.length, snapshots: list });
-    }
-
-    // ── 语音转文字（STT）──
-    if (req.method === 'POST' && pathname === '/api/stt') {
-      if (!modelReady) {
-        // 回退模式：返回模拟文字
-        const fallbackTexts = ['我需要专注学习', '今天学习数学', '帮我计时25分钟', '我要开始专注了', '打开摄像头检测', '结束本次学习'];
-        const text = fallbackTexts[Math.floor(Math.random() * fallbackTexts.length)];
-        return sendJson(res, 200, { text, confidence: 1.0, fallback: true });
-      }
-      const chunks = [];
-      for await (const chunk of req) {
-        chunks.push(chunk);
-      }
-      const audioBuf = Buffer.concat(chunks);
-      if (audioBuf.length < 100) {
-        return sendJson(res, 400, { error: '音频数据过短' });
-      }
-      voskEngine.acceptWaveform(audioBuf);
-      const result = voskEngine.result();
-      const text = result.text || '';
-      voskEngine.reset();
-      return sendJson(res, 200, { text, confidence: result.confidence });
-    }
-
-    sendJson(res, 404, { error: 'not found' });
-  } catch (err) {
-    sendJson(res, 500, { error: err.message });
-  }
-});
-
-server.requestTimeout = 15000;
-server.headersTimeout = 10000;
-server.on('close', () => bridge.close());
-server.listen(PORT, HOST, () => {
-  console.log(`🌳 智学陪伴云同步+语音服务运行中`);
-  console.log(`   HTTP: http://${HOST}:${server.address().port}`);
-  console.log(`   学习环境桥接: ${process.env.BRIDGE_MODE || 'off'}（演示数据与实物消息隔离）`);
-  console.log(`   状态: GET  /api/status`);
-  console.log(`   保存: POST /api/save/:deviceId`);
-  console.log(`   读取最新: GET  /api/load/:deviceId`);
-  console.log(`   列表: GET  /api/list/:deviceId`);
-  console.log(`   语音识别: POST /api/stt`);
-  console.log(`   语音模型就绪: ${modelReady}`);
-});
+if(require.main===module){
+  const host=process.env.HOST||'127.0.0.1';
+  const token=process.env.CLOUD_TOKEN||process.env.BRIDGE_TOKEN||'';
+  if(!['127.0.0.1','localhost','::1'].includes(host)&&token.length<16)throw new Error('Non-loopback hosting requires CLOUD_TOKEN or BRIDGE_TOKEN');
+  const server=createCloudServer({token,dataDir:process.env.DATA_DIR||path.join(__dirname,'data'),bridgeOptions:{
+    mode:process.env.BRIDGE_MODE||'off',room:process.env.BRIDGE_ROOM||'studio-01',token:process.env.BRIDGE_TOKEN||'',
+    lightPolicy:process.env.BRIDGE_LIGHT_POLICY==='true',mqttUrl:process.env.MQTT_URL,mqttUser:process.env.MQTT_USERNAME,mqttPassword:process.env.MQTT_PASSWORD}});
+  server.listen(Number(process.env.PORT||8081),host,()=>console.log(`StudyHelper cloud: http://${host}:${server.address().port}; bridge=${process.env.BRIDGE_MODE||'off'}`));
+  const stop=()=>{server.closeAllConnections();server.close(()=>process.exit(0));};
+  process.on('SIGINT',stop);process.on('SIGTERM',stop);
+}
+module.exports={createCloudServer,snapshot};

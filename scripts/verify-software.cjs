@@ -7,7 +7,7 @@ const checks=[
   ['Harmony logic',process.execPath,['openharmony-app/tests/vision_rules.cjs']],
   ['Bridge and integration',process.execPath,['--test',...tests('openharmony-app/cloud-server/tests','.test.cjs')]],
   ['Web logic',process.execPath,['--test',...tests('web-vr/tests','.test.mjs')]],
-  ['Model preparation',process.env.PYTHON||(process.platform==='win32'?'python':'python3'),['-m','unittest','discover','-s','ai/tests','-v']]
+  ['Model and speech services',process.env.PYTHON||(process.platform==='win32'?'python':'python3'),['-m','unittest','discover','-s','ai/tests','-v']]
 ];
 let failed=false;const results=[];
 for(const [name,command,args] of checks){
