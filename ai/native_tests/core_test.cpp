@@ -24,12 +24,24 @@ int main(int argc, char** argv)
     assert(rotated.width == 720 && rotated.height == 1280 && rotated.left == 140);
     Throws([&] { study::PrepareRgba(rgba.data(), 10, 1280, 720, 1280 * 4, 0); });
     Throws([&] { study::PrepareRgba(rgba.data(), rgba.size(), 1280, 720, 1280 * 4, 45); });
+    // Unequal corners and row padding catch rotation/stride mistakes hidden by solid-color frames.
+    const std::vector<uint8_t> corners{255,0,0,255, 0,255,0,255, 99,99,99,99,
+        0,0,255,255, 255,255,255,255, 99,99,99,99};
+    const uint8_t expected[4][3] = {{255,0,0},{0,0,255},{255,255,255},{0,255,0}};
+    for (uint32_t turn = 0; turn < 4; ++turn) {
+        const auto frame = study::PrepareRgba(corners.data(), corners.size(), 2, 2, 12, turn * 90);
+        for (size_t channel = 0; channel < 3; ++channel) assert(frame.rgb[(80 * 640 + 80) * 3 + channel] == expected[turn][channel]);
+    }
 
     std::vector<float> output(11 * 3, 0);
     for (int n = 0; n < 3; ++n) { output[n] = 320; output[3 + n] = 320; output[6 + n] = 100; output[9 + n] = 100; }
     output[18] = .9f; output[19] = .8f; output[17] = .85f;
     auto detections = study::DecodeYolo(output.data(), output.size(), 7, 3, false, prepared);
     assert(detections.size() == 2 && detections[0].classId == 2 && detections[0].x1 == 540 && detections[0].y1 == 260);
+    std::vector<float> transposed(output.size());
+    for (size_t row = 0; row < 11; ++row) for (size_t anchor = 0; anchor < 3; ++anchor) transposed[anchor * 11 + row] = output[row * 3 + anchor];
+    const auto alternative = study::DecodeYolo(transposed.data(), transposed.size(), 7, 3, true, prepared);
+    assert(alternative.size() == detections.size() && alternative[0].classId == detections[0].classId && alternative[0].x1 == detections[0].x1);
     output[18] = std::numeric_limits<float>::quiet_NaN();
     Throws([&] { study::DecodeYolo(output.data(), output.size(), 7, 3, false, prepared); });
     Throws([&] { study::RknnSession unavailable({1}, 7, "/no-such-runtime.so"); });

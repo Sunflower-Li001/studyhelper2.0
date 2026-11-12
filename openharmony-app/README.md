@@ -4,7 +4,9 @@
 
 2026-11-10 的视觉链路、验证记录和板端复测步骤见 [单人学习视觉链路调整](docs/单人学习视觉链路调整_20261110.md)。
 
-同日会话控制、断线恢复、森林本地保存及语音播放修复见 [稳定性修复记录](docs/稳定性修复记录_20261110.md)。当前 45 项逻辑回归检查及完整构建通过，真实摄像头、音频和双端联动留待上板验收。
+同日会话控制、断线恢复、森林本地保存及语音播放修复见 [稳定性修复记录](docs/稳定性修复记录_20261110.md)。当前 54 项逻辑回归检查及完整构建通过，真实摄像头、音频和双端联动留待上板验收。
+
+可选本地 RKNN 工程已接入，默认保持云端视觉；模型、运行库和实际 NPU 需上板验收。配置及 Native 契约见 [本地 YOLO 接入说明](../docs/LOCAL_YOLO.md)。
 
 ## 目录
 
@@ -27,12 +29,12 @@ requirements.txt                  Python 服务依赖
 - DevEco Studio：安装能够使用 HarmonyOS SDK API 17 的版本。项目目标 SDK 为 `5.0.5(17)`，兼容 SDK 为 `5.0.0(12)`。
 - HarmonyOS / OpenHarmony SDK：在 DevEco Studio 中安装与上述 API 版本匹配的 SDK；Hvigor 与 `@ohos/hvigor-ohos-plugin` 由该开发环境提供。
 - ohpm：使用 DevEco Studio 配套的 ohpm。根目录 `oh-package.json5` 与 `oh-package-lock.json5` 已锁定 `@ohos/hypium` 和 `@ohos/hamock`。
-- Node.js：18 或更高版本，用于 `cloud-server/`。
-- Python：3.9 或更高版本。Python 服务依赖见 `requirements.txt`。
+- Node.js：22.12 或更高版本；自动检查使用 Node 24。
+- Python：3.12 或更高版本。Python 服务依赖见 `requirements.txt`。
 
 ## 首次 clone 后初始化
 
-在仓库根目录执行以下操作。Windows PowerShell：
+在本 `openharmony-app` 目录执行以下操作。Windows PowerShell：
 
 ```powershell
 Copy-Item entry/src/main/ets/service/LocalAiConfig.example.ets entry/src/main/ets/service/LocalAiConfig.ets
@@ -65,7 +67,8 @@ ohpm install
    - 本地直连 Python 服务时，使用可被开发板访问的主机 IP：`CLOUD_HOST` 为 `http://<host>:8081`，`DETECT_SERVER_URL` 为 `http://<host>:8090`，`DEFAULT_STT_ADDRESS` 为 `<host>`，`DEFAULT_STT_PORT` 为 `8080`。
    - 通过 nginx 网关部署时，云同步和检测地址可使用网关端口；同时把 `DEFAULT_STT_PORT` 设为网关映射的语音端口。
    - `DEFAULT_LAN_SERVER_ADDRESS` 是运行 Server 角色开发板的局域网 IP；客户端界面也可在运行时修改它。
-3. 编辑根目录 `build-profile.json5`。模板保留 API 版本、模块和构建模式，但 `certpath`、`profile`、`storeFile` 是本机签名材料路径，`keyAlias`、`keyPassword`、`storePassword` 是本机签名信息。请在 DevEco Studio 创建/选择自己的 debug signing config，并把生成的值写入该文件。
+3. 在 `LocalBridgeConfig.ets` 配置环境桥接及云快照令牌；`CLOUD_API_TOKEN` 留空时复用 `BRIDGE_TOKEN`。
+4. 编辑本目录 `build-profile.json5`。模板保留 API 版本、模块和构建模式，但 `certpath`、`profile`、`storeFile` 是本机签名材料路径，`keyAlias`、`keyPassword`、`storePassword` 是本机签名信息。请在 DevEco Studio 创建/选择自己的 debug signing config，并把生成的值写入该文件。
 
 ## HarmonyOS 构建
 
@@ -76,25 +79,22 @@ ohpm install
 
 ## 服务启动
 
-先激活 Python 虚拟环境。`detect_server.py` 与 `detect_server_onnx.py` 都监听 8090，二选一启动。
+先按 [模型说明](model/README.md) 解压 Vosk 模型，安装 `requirements.txt` 与 `cloud-server` 中的 npm 依赖。在本目录执行：
 
 ```powershell
-# 终端 1：语音服务
-python stt_server.py
-
-# 终端 2：本地 YOLO 服务（依赖 ultralytics）
-python detect_server.py
-
-# 或终端 2：轻量 ONNX 服务（依赖 onnxruntime）
-python detect_server_onnx.py
-
-# 终端 3：云同步服务
-Set-Location cloud-server
-npm install
-npm start
+# 检查依赖
+node ../scripts/start-services.cjs --check
+# 默认启动语音与云快照；Ctrl+C 统一停止
+.\start_services.bat
+# 需要原 YOLO CPU 对照时显式开启
+.\start_services.bat --with-yolo
 ```
 
-Windows 下，在已激活 Python 环境且 `node` 在 PATH 中时，也可从仓库根目录运行 `start_services.bat`。它启动 `stt_server.py`、`cloud-server/server.js` 与 `detect_server.py`。
+Linux/macOS 使用 `node ../scripts/start-services.cjs`。可通过 `PYTHON` 指定解释器；云服务自动读取 `cloud-server/.env`。默认只监听本机：开发板接入前设置 `VOICE_HOST`、`HOST` 为局域网地址，可选 CPU 服务同理设置 `DETECT_HOST`。端口分别由 `VOICE_PORT`、`PORT`、`DETECT_PORT` 配置。
+
+`detect_server.py` 现在是同一 ONNX 服务的兼容入口，无需 ultralytics/PyTorch。两者二选一；空检测、低分或多个结果返回 `unknown`，不会默认专注。语音识别只接受 16kHz、单声道、16 位 WAV；TTS 返回 24kHz S16LE PCM，由学习终端播放，服务器不另开播放器。
+
+云快照鉴权与令牌配置见 [服务说明](cloud-server/README.md)。
 
 ## 推荐启动顺序
 

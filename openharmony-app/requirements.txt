@@ -4,5 +4,4 @@ vosk
 edge-tts
 numpy
 Pillow
-ultralytics
 onnxruntime

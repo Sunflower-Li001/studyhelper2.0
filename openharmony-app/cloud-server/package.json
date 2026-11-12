@@ -11,5 +11,8 @@
     "mqtt": "5.14.1"
   },
   "license": "MIT",
-  "type": "commonjs"
+  "type": "commonjs",
+  "devDependencies": {
+    "aedes": "1.2.0"
+  }
 }
