@@ -13,7 +13,7 @@
 | 鸿蒙完整构建 | 通过 | DevEco/Hvigor ArkTS 与 Native 编译、HAP 打包及本机签名；HAP 包含 arm64-v8a/x86_64 的 libstudy_yolo.so，未包含测试库 |
 | 三套 STM32 固件 | 通过 | 本机 Keil ARMCC V5.06 update 5 build 528，网关、采集、执行工程均 0 错误、0 警告；没有烧录 |
 | 网页生产构建 | 通过 | TypeScript 检查与 Vite 构建；仍有资源体积分包提示 |
-| 浏览器操作 | 通过 | alpha.1 已验证森林接收、模拟补光状态、双目视图、只读旁观、390 像素宽度无横向溢出；本轮未修改网页源码 |
+| 浏览器操作 | 通过 | 先前已验证森林接收、模拟补光状态与双目视图；学习环境舱改版另经桌面/手机、近景与只读旁观检查，见下方补充 |
 | 本机真实服务 HTTP | 通过 | 统一启动语音/云快照/ONNX，Vosk 模型加载成功；16kHz 静音识别返回空文字，实际 ONNX 空白帧返回 unknown；统一退出后三个测试端口均关闭 |
 | RKNN 转换预检 | 通过 | 当前 ONNX 契约与 SHA-256；converted:false、npu_verified:false；尚无匹配厂商环境的已转换模型 |
 
@@ -38,6 +38,16 @@ GitHub Ubuntu Runner 对功能提交 `9a5b0b1` 的上述软件流程全部通过
 ![软件联调界面](screenshots/forest-desktop-demo.jpg)
 
 [手机宽度布局截图](screenshots/forest-mobile-demo.jpg)
+
+## 补充：学习环境舱界面改版
+
+将温室示意替换为单人学习桌与双板终端，沿用原设备通信与控制协议。通过隔离的本机无头 Chrome 验证：WebGL 场景初始化、学习场景文案、风扇按钮状态、沉浸视角、390px 无横向溢出、环境舱旁观链接与只读限制、切回森林后连接演示桥接。浏览器无未捕获页面错误；这些操作点不重复计入前述 110 项回归数量。
+
+同时修复手机语音面板只占半列，以及环境舱旁观链接丢失场景选择的问题。网页 13 项逻辑测试、TypeScript 检查与生产构建通过，仍有原有资源分包提示。以下截图为软件演示数据，三维桌面是场景示意，不是实物复刻。
+
+![学习环境舱桌面演示](screenshots/study-room-desktop-demo.jpg)
+
+[手机宽度演示](screenshots/study-room-mobile-demo.jpg)
 
 ## 上板验收清单
 

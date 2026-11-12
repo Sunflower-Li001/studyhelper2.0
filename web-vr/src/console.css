@@ -35,5 +35,6 @@ dialog{border:1px solid #315d79;border-radius:12px;background:linear-gradient(14
 h1{font-size:30px}h1 em{margin-left:16px;font-size:.82em;letter-spacing:1px}
 @media(max-width:760px){#viewport{min-height:390px}.scene-caption{left:12px;top:12px;padding:6px 10px}.scene-caption .scene-number{font-size:20px}.scene-hint{left:12px;bottom:12px}h1 em{margin-left:0;font-size:.82em}.vr-active #viewport{min-height:0}}
 @media(min-width:1550px){#viewport{min-height:580px}}
+@media(max-width:760px){.control-panel>.voice-tools,.control-panel>.automation-tools{grid-column:1/-1}}
 .automation-tools{margin-top:18px;padding:14px;border:1px solid #25465b;border-radius:5px;background:#0c1c2b;font-size:12px;line-height:1.7;color:#a5bdcc}
 .automation-tools>strong{color:#7ce1d7;font-size:13px}.automation-tools>p{margin:4px 0 10px}.automation-tools dl{display:grid;grid-template-columns:32px 1fr;gap:8px;margin:0 0 12px}.automation-tools dt{color:#d7e7ed}.automation-tools dd{margin:0}.automation-tools button{width:100%}.automation-tools>small{display:block;font-size:10px;margin-top:9px;line-height:1.5;color:#7f9bae}.automation-tools .pump-lockout{color:#f0c275}

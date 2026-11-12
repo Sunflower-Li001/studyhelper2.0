@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | [openharmony-app](openharmony-app/) | ArkTS/ArkUI 应用、Python 语音、Node.js 森林快照服务 | 单人学习观察、双端任务协同、森林成长、环境桥接、休息模式、本地保存与云同步 |
 | [iot-firmware](iot-firmware/) | 三套 STM32 Keil 工程及必要 HAL/CMSIS 源码 | LoRa 采集、MQTT 网关、灯/风扇/水泵控制、状态回传和本地保护 |
-| [web-vr](web-vr/) | React/Three.js 网页、手机双目 VR、离线语音资源 | 三维学习森林与温室切换、森林/环境同步、设备面板、VR 视角同步与语音控制 |
+| [web-vr](web-vr/) | React/Three.js 网页、手机双目 VR、离线语音资源 | 三维学习森林与学习环境舱切换、森林/环境同步、设备面板、VR 视角同步与语音控制 |
 | [hardware](hardware/) | 三块板的原理图与嘉立创工程 | 网关板、采集板、执行板硬件资料 |
 | [deploy](deploy/) | Nginx HTTPS 与 MQTT WebSocket 代理配置 | 网页与消息服务部署参考 |
 
@@ -55,7 +55,7 @@ npm run dev
 
 打开 `http://127.0.0.1:4173/`。正式构建执行 `npm run build`，预览执行 `npm run preview`。本仓库不提交 `dist`，使用 `start-vr.cmd` 前也需要先构建。
 
-默认演示模式使用模拟环境数据；实物模式需要填写实际 MQTT WebSocket 地址和账号，并连接同一套网关。手机麦克风、姿态和 VR 体验需使用手机可访问的 HTTPS 页面。默认进入学习森林，也可切回原温室。森林视图通过带鉴权的 HTTP 接口读取 B 端成果与环境，过期状态明确标注；学习任务未暂停时不能从森林进入 VR。
+默认演示模式使用模拟环境数据；实物模式需要填写实际 MQTT WebSocket 地址和账号，并连接同一套网关。手机麦克风、姿态和 VR 体验需使用手机可访问的 HTTPS 页面。默认进入学习森林，也可进入学习环境舱。森林视图通过带鉴权的 HTTP 接口读取 B 端成果与环境，过期状态明确标注；学习任务未暂停时不能从森林进入 VR。
 
 ## LoRa 固件
 

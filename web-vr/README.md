@@ -1,6 +1,6 @@
-# 云联智控 VR 网页
+# 鸿芯智学 · 学习森林与环境舱
 
-React、TypeScript 与 Three.js 实现三维温室、手机双目 VR、MQTT 实物控制及浏览器离线语音识别。
+React、TypeScript 与 Three.js 构建学习陪伴网页：以学习森林展示成果，以学习环境舱呈现单人学习桌、A/B 终端、补光、通风和桌边盆栽。复用云联智控的 MQTT、三维设备反馈、手机双目 VR、旁观同步与离线语音能力，界面统一为学习场景。
 
 需要 Node.js 22.12 及以上版本：
 
@@ -11,10 +11,17 @@ npm test
 npm run build
 ```
 
-开发地址为 `http://127.0.0.1:4173/`。`npm run preview` 或 `start-vr.cmd` 使用构建后的 `dist`，请先构建。本仓库不包含预构建文件。
+开发地址：`http://127.0.0.1:4173/`。`npm run preview` 或 `start-vr.cmd` 使用构建后的 `dist`，需要先构建；仓库不提交构建产物。
 
-演示模式使用模拟数据；实物模式需填写 MQTT WebSocket 连接参数。MQTT 主题为 `gateway/sensor`、`gateway/control` 和 `gateway/state`。手机通过可达的 HTTPS 页面访问，才能使用麦克风及姿态等能力。
+## 两个场景
 
-旁观视角示例：`?view=follow&room=studio-01`。同一房间可同步视角；房间参数不隔离现有固定硬件主题，多套硬件并用需另行设计主题隔离。
+- **学习森林**：连接 B 端使用的 HTTP 桥接，展示成果树、当前成长和桌面环境；学习任务暂停或进入休息后可进入森林 VR。
+- **学习环境舱**：三维学习桌与双板终端角色示意；复用原 MQTT 设备面板、光照演示、语音控制和注视操作。虚拟桌面是产品场景示意，不是实际硬件结构复刻或识别结果。
 
-离线语音模型来源与许可见 `public/voice`，材质来源见 `public/materials/sources.json`。鸿蒙森林成长尚未接入当前温室场景；整体结构与联调计划见 [仓库首页](../README.md)。
+森林连接方法与本机演示见 [软件演示](../docs/SOFTWARE_DEMO.md)。环境舱默认使用明确标注的演示数据；实物模式填写 MQTT WebSocket 连接参数。主题继续使用 `gateway/sensor`、`gateway/control`、`gateway/state`，原 `yunlian/vr/...` 视角同步主题也保留兼容。名称变化不要求修改已有网关协议。
+
+手机需要可达的 HTTPS 页面，才能使用麦克风及姿态能力。森林旁观示例：`?view=follow&room=studio-01`；环境舱增加 `&world=room`，复制按钮会保留当前场景。同一房间可同步视角；现有固定硬件主题不提供多网关隔离。
+
+水泵用于桌边盆栽养护通道展示，养护需求需人工判断。原空气湿度策略仅作固件演示，不应解释为土壤缺水判断；真实动作和水流尚待验收。
+
+语音支持“打开桌面风扇”“开启学习补光”“关闭盆栽养护水泵”，同时兼容旧指令；否定和歧义句不会触发操作。离线模型许可见 `public/voice`；第三方材质来源保留在 `public/materials/sources.json`。
