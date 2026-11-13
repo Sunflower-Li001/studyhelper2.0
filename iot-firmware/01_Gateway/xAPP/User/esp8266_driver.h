@@ -10,14 +10,13 @@
 // 标准整型与布尔类型支持
 #include <stdint.h>
 #include <stdbool.h>
+#include "local_network_config.h"
 
 /**
  * @brief  WiFi 热点配置宏
  * @note   需要修改为自己实际的路由器WiFi名称和密码
  */
 /* WiFi 配置（修改为实际路由器信息）*/
-#define WIFI_SSID     "YOUR_WIFI_SSID"       // WiFi热点名称
-#define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"  // WiFi热点密码
 
 /**
  * @brief  ESP8266复位脚
@@ -31,11 +30,6 @@
  * @note   默认使用EMQX公共MQTT服务器，可自行更换私有服务器
  */
 /* MQTT 配置（EMQX 公共服务器）*/
-#define MQTT_BROKER   "124.222.110.29"  // MQTT服务器域名/IP
-#define MQTT_PORT     1883              // MQTT默认端口号
-#define MQTT_CLIENT_ID "stm32_gateway"  // MQTT客户端唯一标识
-#define MQTT_USER     "YOUR_MQTT_USERNAME"                // MQTT登录用户名（无则留空）
-#define MQTT_PASSWORD "YOUR_MQTT_PASSWORD"                // MQTT登录密码（无则留空）
 
 /**
  * @brief  MQTT 业务主题配置

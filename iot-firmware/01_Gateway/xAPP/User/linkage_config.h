@@ -8,7 +8,7 @@
 #define FAN_HUMI_ON_X10           800u
 #define FAN_HUMI_OFF_X10          750u
 /* AIR humidity demonstration only; not a soil-water measurement. */
-#define PUMP_AIR_DEMO_ENABLE      1
+#define PUMP_AIR_DEMO_ENABLE      0
 #define PUMP_HUMI_ON_X10          400u
 #define PUMP_HUMI_OFF_X10         550u
 #define PUMP_MAX_RUN_MS           30000u

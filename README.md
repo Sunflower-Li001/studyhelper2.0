@@ -69,7 +69,9 @@ iot-firmware/02_Sensor/xAPP/MDK-ARM/xAPP.uvprojx
 iot-firmware/03_Actuator/xAPP/MDK-ARM/xAPP.uvprojx
 ```
 
-网关为 STM32F103C8，采集与执行节点为 STM32F103C6。网关 `User/esp8266_driver.h` 中的 Wi-Fi/MQTT 账号使用占位符，使用前填写本机配置及实际 broker 地址。执行板 PB6 控制补光灯、PB7 控制风扇、PB8 控制水泵。
+网关为 STM32F103C8，采集与执行节点为 STM32F103C6。将网关 `User/local_network_config.example.h` 复制为同目录的 `local_network_config.h`，在本机填写 Wi-Fi、MQTT 地址与账号；真实配置已排除 Git，编译脚本会在缺失时从模板创建它。执行板 PB6 控制补光灯、PB7 控制风扇、PB8 控制水泵。
+
+上板前按 [五板安装与验收顺序](docs/FIVE_BOARD_BRINGUP.md) 核对芯片、引脚、网络与安装文件。LoRa 参数需要单独核对，当前固件只切换透明传输模式并检查 AUX 就绪；网关和执行节点的空气湿度自动水泵演示默认关闭。
 
 MQTT 主题为 `gateway/sensor`、`gateway/control` 和 `gateway/state`。设备控制以网关/执行节点的状态回报为准，命令发送成功本身不代表负载已经动作。
 
