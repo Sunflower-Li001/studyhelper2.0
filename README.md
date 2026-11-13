@@ -4,7 +4,7 @@
 
 基于鸿蒙学习终端、LoRa 环境节点和手机 VR 的学习陪伴系统。目标是把单人学习任务、桌面环境反馈与森林成长连接起来，让学习成果可见、环境调节有据可依。
 
-当前版本：**v2.0.0-alpha.3 统一界面版**。[版本记录](CHANGELOG.md) · [GitHub 实际检查结果](https://github.com/Sunflower-Li001/studyhelper2.0/actions/workflows/verify.yml)
+当前开发界面：**原版布局 + 云联智控（2026-11-13）**。[版本记录](CHANGELOG.md) · [GitHub 实际检查结果](https://github.com/Sunflower-Li001/studyhelper2.0/actions/workflows/verify.yml)
 
 此仓库汇集 StudyHelper 与云联智控的源码、资源和硬件设计，作为 2.0 开发基线。现已接入鸿蒙森林端的环境桥接、休息模式和网页森林同步，并提供无硬件的软件联调演示。真实摄像头、NPU 与 LoRa 负载仍待上板验收。
 
@@ -22,7 +22,7 @@
 
 ## 鸿蒙应用
 
-A 学习观察端与 B 森林陪伴端已统一界面：首页选择角色，宽屏分列、窄屏堆叠；任务、观察、成果、环境与休息入口按职责组织。[两端页面和验证范围](docs/BOARD_UI.md)。
+首页及 A/B 两端恢复原版森林界面，保留原背景、任务操作、相机、树木成长和森林统计。B 端以一块原风格卡片接入云联智控的环境数据、补光/通风控制、水泵反馈与休息入口。[两端页面和验证范围](docs/BOARD_UI.md)。
 
 用 DevEco Studio 打开 **`openharmony-app` 子目录**。目标 SDK、签名及操作流程见 [应用说明](openharmony-app/README.md)。首次使用时，在该目录执行：
 
