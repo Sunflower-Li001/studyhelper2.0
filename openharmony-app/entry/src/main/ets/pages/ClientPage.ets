@@ -23,10 +23,6 @@ import { audio } from '@kit.AudioKit';
 import { TtsHttpService } from '../service/TtsHttpService';
 import { DEFAULT_LAN_SERVER_ADDRESS, DEFAULT_STT_ADDRESS, DEFAULT_STT_PORT } from '../service/LocalDeploymentConfig';
 
-import { StudyUiTheme as Ui } from '../view/StudyUiTheme';
-import { BoardHeader } from '../view/BoardHeader';
-import { BoardMetric } from '../view/BoardMetric';
-
 const TAG: string = 'ClientPage';
 
 @Entry
@@ -69,8 +65,6 @@ struct ClientPage {
   @State private chatInput: string = '';
   @State private isAiThinking: boolean = false;
   @State private showAiChat: boolean = false;
-  @State private showConnectionSettings: boolean = false;
-  @State private showObservationDetails: boolean = false;
   @State private isListening: boolean = false;
   @State private voiceStatusText: string = '';
   @State private voiceMode: VoiceInputMode = 'unavailable';
@@ -793,194 +787,371 @@ struct ClientPage {
 
   build(): void {
     Stack() {
-      Scroll() {
-        Column({ space: 16 }) {
-          BoardHeader({ role: 'A', title: '学习观察端', subtitle: '设定任务 · 观察学习 · 及时提醒' })
-          Row({ space: 8 }) {
-            Text(this.getConnectionText()).fontSize(12).fontColor(this.connectionState === ConnectionState.CONNECTED ? Ui.ACCENT : Ui.AMBER)
-            Blank()
-            Text(this.demoMode ? '演示输入' : '单人学习').fontSize(12).fontColor(Ui.MUTED)
-          }.width('100%')
-          GridRow({ columns: { xs: 1, sm: 1, md: 12, lg: 12 }, gutter: 16 }) {
-            GridCol({ span: { xs: 1, sm: 1, md: 7, lg: 8 } }) {
-              Column({ space: 16 }) {
-                Column({ space: 14 }) {
-                  Text('CURRENT SESSION / 当前任务').fontSize(11).fontColor(Ui.ACCENT).letterSpacing(1)
-                  Text(this.isTaskPublished ? this.taskName : '准备开始一段学习').fontSize(24).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
-                  Row({ space: 14 }) {
-                    Text(this.isTaskPublished ? this.formatTime(this.remainSeconds) : this.plannedTimeText()).fontSize(46).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
-                      .layoutWeight(1).maxLines(1).minFontSize(28).maxFontSize(46)
-                    Text(this.isTaskPublished ? this.getSessionText() : '等待开始').fontSize(15).fontColor(Ui.ACCENT)
-                  }.width('100%')
-                  Progress({ value: this.getTaskProgress(), total: 100, type: ProgressType.Linear }).width('100%').color(Ui.ACCENT)
-                  Text(this.isTaskPublished ? `已完成 ${this.getTaskProgress()}% · ${this.getSessionText()}` : '填写学习任务，连接 B 端后同步成果。')
-                    .fontSize(12).fontColor(Ui.MUTED)
-                  if (this.isTaskPublished) {
-                    Row({ space: 10 }) {
-                      Button(this.focusState === FocusState.PAUSED ? '继续学习' : '暂停学习')
-                        .layoutWeight(1).height(46).backgroundColor(Ui.PRIMARY).fontColor(Ui.TEXT)
-                        .enabled(this.prepareSeconds === 0 && this.focusState !== FocusState.FINISHED)
-                        .onClick(() => { this.togglePauseResume(); })
-                      Button('重新设置').layoutWeight(1).height(46).backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
-                        .onClick(() => { this.resetTimer(); })
-                    }.width('100%')
-                  }
-                }.width('100%').padding(20).borderRadius(20).backgroundColor(Ui.PANEL).alignItems(HorizontalAlign.Start)
+      // 深色森林背景 / 四季背景
+      Stack() {
+        if (this.isTaskPublished && this.prepareSeconds === 0) {
+          Image(this.seasonImage)
+            .objectFit(ImageFit.Cover)
+            .width('100%').height('100%')
+            .opacity(0.78)
+        }
+        Column()
+          .width('100%').height('100%')
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+          .linearGradient({
+            direction: GradientDirection.Bottom,
+            colors: [['#132a1a', 0], ['#163822', 0.25], ['#1a4a2e', 0.55], ['#2d6a4f', 1]]
+          })
+          .opacity(this.isTaskPublished && this.prepareSeconds === 0 ? 0.55 : 1)
+      }
+      .width('100%').height('100%')
+      .zIndex(1)
 
-                Column({ space: 12 }) {
-                  Row() {
-                    Text('学习观察').fontSize(18).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
-                    Blank()
-                    Text(this.isTaskPublished ? this.getFocusText() : '待开始').fontSize(13).fontColor(this.focusState === FocusState.FOCUSED ? Ui.ACCENT : Ui.MUTED)
-                  }.width('100%')
-                  Stack({ alignContent: Alignment.Center }) {
-                    if (this.isTaskPublished) {
-                      XComponent({ id: 'focusCameraPreview', type: XComponentType.SURFACE, controller: this.xComponentController })
-                        .width('100%').height('100%').onLoad(() => {
-                          this.cameraSurfaceId = this.xComponentController.getXComponentSurfaceId();
-                          if (this.isCameraActive && !this.cameraPreviewReady) { this.startCameraPreview(); }
-                        })
-                    }
-                    if (!this.cameraPreviewReady || this.demoMode) {
-                      Column({ space: 10 }) {
-                        Text(this.demoMode ? '演示观察' : '单人学习画面').fontSize(22).fontWeight(FontWeight.Medium).fontColor(Ui.TEXT)
-                        Text(this.demoMode ? '状态由演示按钮输入' : this.isTaskPublished ? this.getCameraText() || '观察已暂停' : '开始任务后，在这里预览相机画面')
-                          .fontSize(13).fontColor(Ui.MUTED).textAlign(TextAlign.Center)
-                      }.padding(18).width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor(Ui.BACKGROUND)
-                    }
-                  }.width('100%').aspectRatio(16 / 9).backgroundColor(Ui.BACKGROUND).borderRadius(14).clip(true)
-                  Text(this.observationSummary()).fontSize(14).fontColor(Ui.MUTED).lineHeight(22)
-                  Text('待确认时不计成长；相机状态与学习状态分别显示。').fontSize(12).fontColor(Ui.MUTED)
-                  Button(this.showObservationDetails ? '收起观察详情' : '查看观察详情').height(44).fontSize(12).backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
-                    .onClick(() => { this.showObservationDetails = !this.showObservationDetails; })
-                  if (this.showObservationDetails) {
-                    Text(this.demoMode ? '演示模式已开启' : this.lastAiSignal.length > 0 ? `最近一次：${this.getAiSignalText()} · 模型置信度 ${Math.round(this.lastAiConfidence * 100)}%` : '尚无有效分析结果')
-                      .fontSize(12).fontColor(Ui.MUTED)
-                    Text(`待同步 ${this.syncPendingCount} 条 · 已发送 ${this.syncSentCount} 条`).fontSize(12).fontColor(Ui.MUTED)
-                    Button(this.demoMode ? '退出演示输入' : '使用演示输入').height(44).backgroundColor(Ui.TILE).fontColor(Ui.AMBER)
-                      .enabled(this.isTaskPublished && this.isRunning).onClick(() => {
-                        this.demoMode = !this.demoMode;
-                        if (this.demoMode) {
-                          this.stopCameraPreview(); this.focusState = FocusState.FOCUSED; this.detectionSignal = DetectionSignal.NORMAL;
-                        } else {
-                          this.focusState = FocusState.IDLE; this.detectionSignal = DetectionSignal.UNKNOWN; this.focusDetector.reset();
-                          if (this.isRunning && this.isCameraActive) { this.startCameraPreview(); }
-                        }
-                      })
-                    if (this.demoMode) {
-                      Row({ space: 6 }) {
-                        Button('学习').height(44).layoutWeight(1).backgroundColor(Ui.PRIMARY).fontColor(Ui.TEXT).enabled(this.isRunning)
-                          .onClick(() => { this.focusState = FocusState.FOCUSED; this.detectionSignal = DetectionSignal.NORMAL; })
-                        Button('偏离').height(44).layoutWeight(1).backgroundColor(Ui.TILE).fontColor(Ui.TEXT).enabled(this.isRunning)
-                          .onClick(() => { this.focusState = FocusState.DISTRACTED; this.detectionSignal = DetectionSignal.DISTRACTED; })
-                        Button('待确认').height(44).layoutWeight(1).backgroundColor(Ui.TILE).fontColor(Ui.TEXT).enabled(this.isRunning)
-                          .onClick(() => { this.focusState = FocusState.IDLE; this.detectionSignal = DetectionSignal.IDLE; })
-                        Button('离席').height(44).layoutWeight(1).backgroundColor(Ui.TILE).fontColor(Ui.TEXT).enabled(this.isRunning)
-                          .onClick(() => { this.focusState = FocusState.AWAY; this.detectionSignal = DetectionSignal.NO_FACE; })
-                      }.width('100%')
-                    }
-                  }
-                }.width('100%').padding(20).borderRadius(20).backgroundColor(Ui.PANEL).alignItems(HorizontalAlign.Start)
-              }.width('100%').margin({ bottom: 16 })
+      Scroll() {
+        Column({ space: 14 }) {
+          // — 顶部状态栏 —
+          Row() {
+            Button('<')
+              .height(34).width(40)
+              .fontSize(16).fontColor('#FFFFFF')
+              .backgroundColor('rgba(255,255,255,0.18)')
+              .borderRadius(17)
+              .padding({ left: 0, right: 3 })
+              .onClick(() => { router.back(); })
+            Blank()
+            Text('观察者节点')
+              .fontSize(18).fontWeight(FontWeight.Bold).fontColor('#FFFFFF')
+            Blank()
+            Row()
+              .width(34).height(34)
+          }
+          .width('100%').alignItems(VerticalAlign.Center).padding({ left: 16, right: 16 })
+
+          // — 任务时间进度 —
+          Column({ space: 6 }) {
+            Stack({ alignContent: Alignment.Center }) {
+              Progress({ value: this.getTaskProgress(), total: 100, type: ProgressType.Ring })
+                .width(100).height(100)
+                .style({ strokeWidth: 8 })
+                .color(this.focusState === FocusState.FOCUSED ? '#4ADE80' : this.focusState === FocusState.DISTRACTED ? '#F59E0B' : '#9CA3AF')
+              Text(this.isTaskPublished ? `${this.getTaskProgress()}%` : '待开始')
+                .fontSize(22).fontWeight(FontWeight.Bold).fontColor('#FFFFFF')
             }
-            GridCol({ span: { xs: 1, sm: 1, md: 5, lg: 4 } }) {
-              Column({ space: 16 }) {
-                if (!this.isTaskPublished) {
-                  Column({ space: 12 }) {
-                    Text('设定学习任务').fontSize(18).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
-                    Text('任务名称').fontSize(12).fontColor(Ui.MUTED)
-                    TextInput({ text: this.taskName, placeholder: '例如：阅读一章专业书' }).height(46).maxLength(100)
-                      .backgroundColor(Ui.TILE).fontColor(Ui.TEXT).placeholderColor(Ui.MUTED).borderRadius(12)
-                      .onChange((value: string) => { this.taskName = value; })
-                    Text('计划时长 / 分钟').fontSize(12).fontColor(Ui.MUTED)
-                    TextInput({ text: this.planMinutesText, placeholder: '25' }).height(46).type(InputType.Number)
-                      .backgroundColor(Ui.TILE).fontColor(Ui.TEXT).placeholderColor(Ui.MUTED).borderRadius(12)
-                      .onChange((value: string) => { this.planMinutesText = value; })
-                    Button('开始学习 · 播下种子').width('100%').height(48).backgroundColor(Ui.PRIMARY).fontColor(Ui.TEXT)
-                      .onClick(() => { this.publishTask(); })
-                    Text('开始后有 5 秒准备时间；证据不足时显示待确认。').fontSize(12).fontColor(Ui.MUTED)
-                  }.width('100%').padding(20).borderRadius(20).backgroundColor(Ui.PANEL).alignItems(HorizontalAlign.Start)
-                } else {
-                  BoardMetric({ label: '本轮计划', value: this.formatTime(this.totalSeconds), note: '成果在 B 端持续记录' })
+            .width(100).height(100)
+            Text('任务进度')
+              .fontSize(12).fontColor('rgba(255,255,255,0.65)')
+
+            if (this.isTaskPublished) {
+              Text(this.formatTime(this.remainSeconds))
+                .fontSize(36).fontWeight(FontWeight.Bold).fontColor('#FFFFFF')
+              Text(this.getSessionText())
+                .fontSize(14).fontColor('rgba(255,255,255,0.65)')
+            }
+          }
+          .width('100%').alignItems(HorizontalAlign.Center).padding({ top: 8, bottom: 8 })
+
+          if (this.isTaskPublished && this.connectionState !== ConnectionState.CONNECTED) {
+            Row({ space: 8 }) {
+              Text(this.getConnectionText()).fontSize(12).fontColor('#FCD34D').layoutWeight(1)
+              Button('重新连接').height(32).fontSize(12).fontColor('#FFFFFF')
+                .backgroundColor('rgba(255,255,255,0.16)')
+                .enabled(!this.connectionBusy)
+                .onClick(() => { this.reconnectAttempts = 0; this.connectServer(); })
+            }.width('90%')
+          }
+
+          // — 任务设置卡片 (glassmorphism) —
+          Column({ space: 10 }) {
+            TextInput({ text: this.taskName, placeholder: '当前任务' })
+              .height(42).borderRadius(10).backgroundColor('rgba(255,255,255,0.18)')
+              .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF')
+              .padding({ left: 14 })
+              .enabled(!this.isTaskPublished)
+              .onChange((v: string) => { this.taskName = v; })
+
+            TextInput({ text: this.planMinutesText, placeholder: '专注分钟数' })
+              .height(42).borderRadius(10).backgroundColor('rgba(255,255,255,0.18)')
+              .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF')
+              .padding({ left: 14 })
+              .enabled(!this.isTaskPublished)
+              .onChange((v: string) => { this.planMinutesText = v; })
+
+            if (!this.isTaskPublished) {
+              Text('计划时长：' + this.plannedTimeText()).fontSize(12).fontColor('rgba(255,255,255,0.65)')
+            }
+
+            Button('🌱 播种')
+              .width('100%').height(42).borderRadius(10)
+              .backgroundColor('rgba(74,222,128,0.3)').fontColor('#4ADE80').fontSize(15).fontWeight(FontWeight.Medium)
+              .enabled(!this.isTaskPublished)
+              .onClick(() => { this.publishTask(); })
+          }
+          .width('90%').padding(16).borderRadius(16)
+          .backgroundColor('rgba(255,255,255,0.12)')
+          .border({ width: 1, color: 'rgba(74,222,128,0.2)' })
+
+          // — 控制 + XComponent —
+          if (this.isTaskPublished) {
+            Stack() {
+              XComponent({ id: 'focusCameraPreview', type: XComponentType.SURFACE, controller: this.xComponentController })
+                .width('100%').height('100%')
+                .onLoad(() => {
+                  this.cameraSurfaceId = this.xComponentController.getXComponentSurfaceId();
+                  if (this.isCameraActive && !this.cameraPreviewReady) { this.startCameraPreview(); }
+                })
+              if (!this.cameraPreviewReady || this.demoMode) {
+                Column() {
+                  Text(this.demoMode ? '演示输入 · 非实际识别' : this.getCameraText() || '等待相机画面')
+                    .fontSize(14).fontColor('rgba(255,255,255,0.65)').textAlign(TextAlign.Center)
+                }.width('100%').height('100%').padding(12).justifyContent(FlexAlign.Center).backgroundColor('#132a1a')
+              }
+              // — 人脸检测指示 —
+              if (this.cameraPreviewReady && !this.demoMode) {
+                Row({ space: 4 }) {
+                  Shape() {
+                    Circle().width(8).height(8)
+                      .fill(this.detectionSignal === DetectionSignal.NORMAL ? '#4ADE80' : '#9CA3AF')
+                  }.width(8).height(8)
+                  Text('视觉行为观察')
+                    .fontSize(11).fontColor('rgba(255,255,255,0.8)')
+                }.padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                  .backgroundColor('rgba(0,0,0,0.5)').borderRadius(6)
+                  .position({ x: '1%', y: '1%' })
+
+                // — AI 分析状态 —
+                if (this.lastAiSignal.length > 0 && this.isRunning && this.focusState !== FocusState.IDLE) {
+                  Row({ space: 4 }) {
+                    Text('AI')
+                      .fontSize(10).fontColor('#A78BFA').fontWeight(FontWeight.Bold)
+                    Text(this.getAiSignalText())
+                      .fontSize(11).fontColor('rgba(255,255,255,0.8)')
+                    Text('自评分 ' + this.lastAiConfidence.toFixed(2))
+                      .fontSize(10).fontColor('rgba(255,255,255,0.5)')
+                    if (this.lastAiReasoning.length > 0) {
+                      Text(this.lastAiReasoning)
+                        .fontSize(9).fontColor('rgba(255,255,255,0.4)')
+                        .maxLines(3)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .width(170)
+                    }
+                  }.padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                    .backgroundColor('rgba(0,0,0,0.5)').borderRadius(6)
+                    .position({ x: '1%', y: '10%' })
                 }
-                Column({ space: 12 }) {
-                  Row() {
-                    Text('连接 B 森林端').fontSize(17).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
-                    Blank()
-                    Button(this.showConnectionSettings ? '收起' : '设置').height(44).fontSize(12).backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
-                      .onClick(() => { this.showConnectionSettings = !this.showConnectionSettings; })
-                  }.width('100%')
-                  Text(this.getConnectionText()).fontSize(13).fontColor(this.connectionState === ConnectionState.CONNECTED ? Ui.ACCENT : Ui.AMBER)
-                  if (this.showConnectionSettings && !this.isTaskPublished) {
-                    Text('B 端局域网地址').fontSize(12).fontColor(Ui.MUTED)
-                    TextInput({ text: this.serverAddress, placeholder: 'B 端局域网 IP' }).height(44).backgroundColor(Ui.TILE).fontColor(Ui.TEXT).placeholderColor(Ui.MUTED)
-                      .onChange((value: string) => { this.serverAddress = value; })
-                    Text('通信端口').fontSize(12).fontColor(Ui.MUTED)
-                    TextInput({ text: this.serverPortText, placeholder: 'B 端端口' }).height(44).backgroundColor(Ui.TILE).fontColor(Ui.TEXT).placeholderColor(Ui.MUTED)
-                      .onChange((value: string) => { this.serverPortText = value; })
-                    Text('配对码').fontSize(12).fontColor(Ui.MUTED)
-                    TextInput({ text: this.pairCode, placeholder: 'B 端显示的配对码' }).height(44).backgroundColor(Ui.TILE).fontColor(Ui.TEXT).placeholderColor(Ui.MUTED)
-                      .onChange((value: string) => { this.pairCode = value; })
-                    Text('语音服务地址').fontSize(12).fontColor(Ui.MUTED)
-                    TextInput({ text: this.sttAddress, placeholder: '语音服务 IP' }).height(44).backgroundColor(Ui.TILE).fontColor(Ui.TEXT).placeholderColor(Ui.MUTED)
-                      .onChange((value: string) => { this.sttAddress = value; })
+              }
+            }
+            .width('90%').aspectRatio(16 / 9).borderRadius(14)
+            .border({ width: 1, color: 'rgba(74,222,128,0.18)' })
+            .clip(true)
+
+            Text(this.observationSummary()).fontSize(12).fontColor('rgba(255,255,255,0.65)').width('90%')
+
+            Row({ space: 10 }) {
+              Button(this.focusState === FocusState.PAUSED ? '▶' : '⏸')
+                .layoutWeight(1).height(42).borderRadius(10).fontSize(16)
+                .fontColor('#FFFFFF')
+                .backgroundColor(this.focusState === FocusState.PAUSED ? 'rgba(74,222,128,0.28)' : 'rgba(255,255,255,0.16)')
+                .enabled(this.prepareSeconds === 0 && this.focusState !== FocusState.FINISHED)
+                .onClick(() => { this.togglePauseResume(); })
+
+              Button('↺')
+                .layoutWeight(1).height(42).borderRadius(10).fontSize(16)
+                .fontColor('#FFFFFF').backgroundColor('rgba(255,255,255,0.14)')
+                .onClick(() => { this.resetTimer(); })
+            }
+            .width('90%')
+          }
+
+          // — 连接设置卡片 — 仅播种前
+          if (!this.isTaskPublished) {
+            Column({ space: 10 }) {
+              TextInput({ text: this.serverAddress, placeholder: '服务端IP' })
+                .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
+                .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
+                .onChange((v: string) => { this.serverAddress = v; })
+
+              TextInput({ text: this.serverPortText, placeholder: '服务端端口' })
+                .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
+                .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
+                .onChange((v: string) => { this.serverPortText = v; })
+
+              TextInput({ text: this.pairCode, placeholder: '配对码' })
+                .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
+                .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
+                .onChange((v: string) => { this.pairCode = v; })
+
+              Divider().color('rgba(255,255,255,0.1)').strokeWidth(0.5)
+
+              Text('🎙 语音服务').fontSize(12).fontColor('rgba(255,255,255,0.45)')
+
+              TextInput({ text: this.sttAddress, placeholder: '语音服务IP' })
+                .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
+                .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
+                .onChange((v: string) => { this.sttAddress = v; })
+
+              Button('🔗 连接森林核心')
+                .width('100%').height(42).borderRadius(10)
+                .backgroundColor('rgba(134,239,172,0.2)').fontColor('#86EFAC').fontSize(14).fontWeight(FontWeight.Medium)
+                  .onClick(() => { this.reconnectAttempts = 0; this.connectServer(); })
+
+              Text(this.lanProbeText)
+                .fontSize(12)
+                .fontColor(this.connectionState === ConnectionState.CONNECTED ? '#4ADE80' : '#EF4444')
+            }
+            .width('90%').padding(16).borderRadius(16)
+            .backgroundColor('rgba(255,255,255,0.12)')
+            .border({ width: 1, color: 'rgba(134,239,172,0.15)' })
+          }
+
+          // — 演示模式 (仅在有任务时) —
+          if (this.isTaskPublished) {
+            Column({ space: 10 }) {
+              Row({ space: 6 }) {
+                Text('演示模式').fontSize(14).fontWeight(FontWeight.Bold).fontColor('rgba(255,255,255,0.75)')
+                Blank()
+                Text(this.demoMode ? '● 已开启' : '○ 已关闭')
+                  .fontSize(11).fontColor(this.demoMode ? '#4ADE80' : 'rgba(255,255,255,0.45)')
+              }.width('100%')
+
+              Button(this.demoMode ? '关闭演示' : '开启演示')
+                .height(36).width('100%').fontSize(13).borderRadius(8)
+                .fontColor('#FFFFFF')
+                .backgroundColor(this.demoMode ? 'rgba(239,68,68,0.25)' : 'rgba(255,255,255,0.14)')
+                .enabled(this.isRunning)
+                .onClick(() => {
+                  this.demoMode = !this.demoMode;
+                  if (this.demoMode) {
+                    this.stopCameraPreview();
+                    this.focusState = FocusState.FOCUSED;
+                    this.detectionSignal = DetectionSignal.NORMAL;
+                  } else {
+                    this.focusState = FocusState.IDLE;
+                    this.detectionSignal = DetectionSignal.UNKNOWN;
+                    this.focusDetector.reset();
+                    if (this.isRunning && this.isCameraActive) { this.startCameraPreview(); }
                   }
-                  Button(this.connectionState === ConnectionState.CONNECTED ? 'B 端已连接' : '连接森林终端').width('100%').height(44)
-                    .backgroundColor(Ui.TILE).fontColor(Ui.TEXT).enabled(!this.connectionBusy && this.connectionState !== ConnectionState.CONNECTED)
-                    .onClick(() => { this.reconnectAttempts = 0; this.connectServer(); })
-                  if (this.lanProbeText.length > 0) { Text(this.lanProbeText).fontSize(12).fontColor(Ui.MUTED) }
-                  if (this.showConnectionSettings && this.isTaskPublished) { Text('重新设置任务后可编辑连接参数。').fontSize(12).fontColor(Ui.MUTED) }
-                }.width('100%').padding(20).borderRadius(20).backgroundColor(Ui.PANEL).alignItems(HorizontalAlign.Start)
-                if (this.reminderText.length > 0) {
-                  Text(this.reminderText).fontSize(14).fontColor(Ui.AMBER).width('100%').padding(16).borderRadius(14).backgroundColor(Ui.PANEL)
-                }
-                if (this.isTaskPublished) {
-                  Column({ space: 12 }) {
-                    Row() {
-                      Text('学习陪伴助手').fontSize(17).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
-                      Blank()
-                      Button(this.showAiChat ? '收起' : '对话').height(44).fontSize(12).backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
-                        .onClick(() => { this.showAiChat = !this.showAiChat; })
-                    }.width('100%')
-                    if (this.showAiChat) {
-                      Scroll() {
-                        Column({ space: 10 }) {
-                          ForEach(this.chatMessages, (message: ChatMessage) => {
-                            Text((message.role === 'assistant' ? '助手：' : '我：') + message.content)
-                              .fontSize(14).fontColor(Ui.TEXT).padding(12).width('100%').borderRadius(12).backgroundColor(Ui.TILE)
-                          }, (message: ChatMessage, index: number) => message.role + index)
-                          if (this.isAiThinking) { Text('正在整理回答…').fontSize(12).fontColor(Ui.MUTED) }
+                })
+
+              if (this.demoMode && this.isRunning) {
+                Divider().color('rgba(255,255,255,0.12)').strokeWidth(0.5)
+                Row({ space: 8 }) {
+                  Button('📖').height(48).layoutWeight(1).backgroundColor(this.focusState === FocusState.FOCUSED ? 'rgba(74,222,128,0.28)' : 'rgba(255,255,255,0.1)').borderRadius(10).onClick(() => { this.focusState = FocusState.FOCUSED; this.detectionSignal = DetectionSignal.NORMAL; })
+                  Button('📱').height(48).layoutWeight(1).backgroundColor(this.focusState === FocusState.DISTRACTED ? 'rgba(245,158,11,0.28)' : 'rgba(255,255,255,0.1)').borderRadius(10).onClick(() => { this.focusState = FocusState.DISTRACTED; this.detectionSignal = DetectionSignal.DISTRACTED; })
+                  Button('💭').height(48).layoutWeight(1).backgroundColor(this.focusState === FocusState.IDLE ? 'rgba(156,163,175,0.28)' : 'rgba(255,255,255,0.1)').borderRadius(10).onClick(() => { this.focusState = FocusState.IDLE; this.detectionSignal = DetectionSignal.IDLE; })
+                  Button('🚶').height(48).layoutWeight(1).backgroundColor(this.focusState === FocusState.AWAY ? 'rgba(239,68,68,0.28)' : 'rgba(255,255,255,0.1)').borderRadius(10).onClick(() => { this.focusState = FocusState.AWAY; this.detectionSignal = DetectionSignal.NO_FACE; })
+                }.width('100%')
+              }
+            }
+            .width('90%').padding(14).borderRadius(16)
+            .backgroundColor('rgba(255,255,255,0.08)')
+            .border({ width: 1, color: 'rgba(255,255,255,0.1)' })
+          }
+
+          // — 提醒 —
+          if (this.reminderText.length > 0) {
+            Column({ space: 4 }) {
+              Text(this.reminderText).fontSize(13).fontColor('#FCD34D')
+            }
+            .width('90%').padding(12).borderRadius(12)
+            .backgroundColor('rgba(252,211,77,0.12)')
+          }
+
+          // — AI 对话 —
+          if (this.isTaskPublished) {
+            Column({ space: 10 }) {
+              Row({ space: 6 }) {
+                Text('🤖 AI 助手').fontSize(14).fontColor('rgba(255,255,255,0.75)')
+                Blank()
+                Button(this.showAiChat ? '收起' : '对话').height(28).fontSize(11)
+                  .backgroundColor('rgba(255,255,255,0.14)').fontColor('rgba(255,255,255,0.65)').borderRadius(6)
+                  .onClick(() => { this.showAiChat = !this.showAiChat; })
+              }.width('100%')
+
+              if (this.showAiChat) {
+                Column() {
+                  Scroll() {
+                    Column({ space: 6 }) {
+                      ForEach(this.chatMessages, (msg: ChatMessage) => {
+                        Row() {
+                          if (msg.role === 'assistant') {
+                            Text('🤖 ' + msg.content).fontSize(13).fontColor('#E0E0E0')
+                              .backgroundColor('rgba(74,222,128,0.15)').padding(10).borderRadius(10).layoutWeight(1)
+                          } else {
+                            Blank()
+                            Text('👤 ' + msg.content).fontSize(13).fontColor('#FFFFFF')
+                              .backgroundColor('rgba(96,165,250,0.15)').padding(10).borderRadius(10).layoutWeight(1)
+                          }
                         }.width('100%')
-                      }.width('100%').height(180)
-                      TextInput({ text: this.chatInput, placeholder: '说说你遇到的问题' }).height(44).backgroundColor(Ui.TILE).fontColor(Ui.TEXT).placeholderColor(Ui.MUTED)
-                        .onChange((value: string) => { this.chatInput = value; })
-                      Row({ space: 8 }) {
-                        Button(this.isListening ? '结束录音' : '语音输入').height(44).layoutWeight(1).backgroundColor(Ui.TILE).fontColor(Ui.TEXT)
-                          .onClick(() => { this.startVoiceInput(); })
-                        Button('发送').height(44).layoutWeight(1).backgroundColor(Ui.PRIMARY).fontColor(Ui.TEXT).enabled(!this.isAiThinking)
-                          .onClick(() => { this.sendChatMessage(); })
-                      }.width('100%')
-                      if (this.voiceStatusText.length > 0) { Text(this.voiceStatusText).fontSize(12).fontColor(Ui.AMBER) }
-                    }
-                  }.width('100%').padding(20).borderRadius(20).backgroundColor(Ui.PANEL).alignItems(HorizontalAlign.Start)
-                }
-              }.width('100%').margin({ bottom: 16 })
+                      }, (msg: ChatMessage, i: number) => msg.role + i)
+                      if (this.isAiThinking) { Text('🤖 思考中...').fontSize(12).fontColor('rgba(255,255,255,0.45)') }
+                    }.width('100%')
+                  }.height(150).width('100%')
+
+                  Row({ space: 6 }) {
+                    TextInput({ text: this.chatInput, placeholder: '输入...' })
+                      .layoutWeight(1).height(38).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
+                      .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
+                      .onChange((v: string) => { this.chatInput = v; })
+                    Button('🎤').height(38).width(42).fontSize(16)
+                      .backgroundColor(this.isListening ? 'rgba(239,68,68,0.28)' : 'rgba(255,255,255,0.12)')
+                      .fontColor(this.isListening ? '#EF4444' : '#FFFFFF').borderRadius(8)
+                      .onClick(() => { this.startVoiceInput(); })
+                    Button('发送').height(38).fontSize(12)
+                      .backgroundColor('rgba(74,222,128,0.22)').fontColor('#4ADE80').borderRadius(8)
+                      .enabled(!this.isAiThinking)
+                      .onClick(() => { this.sendChatMessage(); })
+                  }.width('100%')
+
+                  if (this.voiceStatusText.length > 0) {
+                    Text(this.voiceStatusText)
+                      .fontSize(12).fontColor('rgba(251,191,36,0.95)')
+                      .padding({ top: 4 })
+                  }
+                }.width('100%')
+              }
             }
-          }.width('100%')
-          Text('A 端观察学习 · B 端记录成长与环境反馈').fontSize(12).fontColor(Ui.MUTED).width('100%')
-        }.width('100%').constraintSize({ maxWidth: 1240 }).padding(20).alignItems(HorizontalAlign.Start)
-      }.width('100%').height('100%').edgeEffect(EdgeEffect.None)
+            .width('90%').padding(14).borderRadius(16)
+            .backgroundColor('rgba(255,255,255,0.08)')
+            .border({ width: 1, color: 'rgba(255,255,255,0.1)' })
+          }
+
+          Row().height(30)
+        }
+        .width('100%').alignItems(HorizontalAlign.Center)
+      }
+      .width('100%').height('100%').scrollable(ScrollDirection.Vertical)
+      .edgeEffect(EdgeEffect.None)
+      .zIndex(2)
+
+      // — 健康警告遮罩（最顶层） —
       if (this.showHealthWarning) {
         Column() {
-          Column({ space: 16 }) {
-            Text('调整一下学习状态').fontSize(23).fontWeight(FontWeight.Bold).fontColor(Ui.TEXT)
-            Text(this.healthWarningMessage).fontSize(16).fontColor(Ui.MUTED).textAlign(TextAlign.Center)
-            if (this.warningSoundFailed) { Text('声音提醒暂不可用，请查看屏幕提示。').fontSize(12).fontColor(Ui.AMBER) }
-            Button('我知道了').width('100%').height(48).backgroundColor(Ui.PRIMARY).fontColor(Ui.TEXT)
-              .onClick(() => { this.dismissHealthWarning(); })
-          }.width('88%').constraintSize({ maxWidth: 460 }).padding(24).borderRadius(22).backgroundColor(Ui.PANEL)
-        }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor('rgba(0,0,0,0.65)').zIndex(999)
+          Column({ space: 12 }) {
+            Text('⚠️').fontSize(40)
+            Text('树木健康警告').fontSize(18).fontWeight(FontWeight.Bold).fontColor('#FCA5A5')
+            Text(this.healthWarningMessage).fontSize(14).fontColor('#E0E0E0').textAlign(TextAlign.Center)
+            if (this.warningSoundFailed) {
+              Text('🔇 喇叭没响').fontSize(12).fontColor('rgba(255,255,255,0.45)').textAlign(TextAlign.Center)
+            }
+            Row({ space: 12 }) {
+              Button('我知道了').height(40).layoutWeight(1)
+                .backgroundColor('rgba(239,68,68,0.28)').fontColor('#FCA5A5').borderRadius(10).fontSize(14)
+                .onClick(() => { this.dismissHealthWarning(); })
+            }.width('100%')
+          }
+          .width('80%').padding(20)
+          .backgroundColor('rgba(15,30,15,0.95)').borderRadius(16)
+          .border({ width: 1, color: 'rgba(239,68,68,0.3)' })
+          .alignItems(HorizontalAlign.Center)
+        }
+        .width('100%').height('100%')
+        .backgroundColor('rgba(0,0,0,0.6)')
+        .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+        .onClick(() => { this.dismissHealthWarning(); })
+        .zIndex(999)
       }
-    }.width('100%').height('100%').backgroundColor(Ui.BACKGROUND)
+    }
+    .width('100%')
+    .height('100%')
   }
 }
