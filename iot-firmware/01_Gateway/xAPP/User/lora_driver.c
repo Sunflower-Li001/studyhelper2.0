@@ -149,7 +149,7 @@ bool lora_is_ready(void)
  */
 bool lora_config(void)
 {
-	bool ok;
+	/* Module parameters must be configured separately; report AUX readiness only. */
 //     // 切换到LoRa配置模式
 //     lora_set_mode(LORA_MODE_CONFIG);
 //     // 等待模式进入稳定
@@ -172,7 +172,7 @@ bool lora_config(void)
 // exit:
 	// 无论配置成功与否，都切回正常工作模式
 	lora_set_mode(LORA_MODE_NORMAL);
-	return ok;
+	return lora_is_ready();
 }
 
 /**

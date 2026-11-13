@@ -47,6 +47,7 @@ local.properties*
 LocalAiConfig.ets
 LocalDeploymentConfig.ets
 LocalBridgeConfig.ets
+local_network_config.h
 /openharmony-app/cloud-server/data/
 /openharmony-app/model/*
 !/openharmony-app/model/README

@@ -143,7 +143,7 @@ bool lora_is_ready(void)
   */
 bool lora_config(void)
 {
-	bool ok = true;
+	/* Module parameters must be configured separately; report AUX readiness only. */
 //    lora_set_mode(LORA_MODE_CONFIG);
 //    HAL_Delay(10);
 //
@@ -160,7 +160,7 @@ bool lora_config(void)
 //exit:
 	// 无论配置是否执行，最终切回正常透传模式
 	lora_set_mode(LORA_MODE_NORMAL);
-	return ok;
+	return lora_is_ready();
 }
 
 /**

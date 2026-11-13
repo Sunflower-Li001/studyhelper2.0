@@ -3,7 +3,7 @@ const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const files=execFileSync('git',['ls-files','-z'],{cwd:root}).toString('utf8').split('\0').filter(Boolean);
-const forbiddenNames=new Set(['LocalAiConfig.ets','LocalDeploymentConfig.ets','LocalBridgeConfig.ets','local.properties','.env']);
+const forbiddenNames=new Set(['LocalAiConfig.ets','LocalDeploymentConfig.ets','LocalBridgeConfig.ets','local_network_config.h','local.properties','.env']);
 const failures=[];
 for(const name of files){
   const pieces=name.split('/'),base=pieces.at(-1);

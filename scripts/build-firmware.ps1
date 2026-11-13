@@ -2,6 +2,12 @@ param([string]$KeilPath = 'C:\Keil_v5\UV4\UV4.exe')
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $KeilPath -PathType Leaf)) { throw 'Keil UV4 not found; specify -KeilPath.' }
 $taskRoot = Split-Path -Parent $PSScriptRoot
+$taskGatewayUser = Join-Path $taskRoot 'iot-firmware\01_Gateway\xAPP\User'
+$taskLocalNetwork = Join-Path $taskGatewayUser 'local_network_config.h'
+if (-not (Test-Path -LiteralPath $taskLocalNetwork)) {
+    Copy-Item -LiteralPath (Join-Path $taskGatewayUser 'local_network_config.example.h') -Destination $taskLocalNetwork
+    Write-Output 'Created ignored gateway network config from template; configure before hardware networking.'
+}
 $taskResults = Join-Path $taskRoot 'test-results'
 New-Item -ItemType Directory -Path $taskResults -Force | Out-Null
 $taskFailed = $false
