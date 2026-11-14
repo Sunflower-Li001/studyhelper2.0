@@ -2,6 +2,7 @@ import http from '@ohos.net.http';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { audio } from '@kit.AudioKit';
 import util from '@ohos.util';
+import { BRIDGE_TOKEN } from './LocalBridgeConfig';
 
 const TAG: string = 'TtsHttpService';
 
@@ -28,7 +29,7 @@ export class TtsHttpService {
     try {
       const options: http.HttpRequestOptions = {
         method: http.RequestMethod.POST,
-        header: { 'Content-Type': 'application/json' },
+        header: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + BRIDGE_TOKEN },
         extraData: JSON.stringify({ text: text }),
         connectTimeout: 10000,
         readTimeout: 15000

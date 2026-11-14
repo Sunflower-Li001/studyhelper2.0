@@ -105,7 +105,7 @@ struct ClientPage {
     window.getLastWindow(getContext(this)).then((win) => {
       win.setWindowSystemBarProperties({ statusBarContentColor: '#ffffff' });
     }).catch(() => {});
-    this.ttsService.setServerUrl('http://' + this.sttAddress + ':' + DEFAULT_STT_PORT);
+    this.ttsService.setServerUrl(this.voiceServerUrl());
   }
 
   private getConnectionText(): string {
@@ -474,7 +474,7 @@ struct ClientPage {
       return;
     }
     this.lastReminderTime = now;
-    this.ttsService.setServerUrl('http://' + this.sttAddress + ':' + DEFAULT_STT_PORT);
+    this.ttsService.setServerUrl(this.voiceServerUrl());
     const spoken: boolean = await this.ttsService.speak(text);
     if (!spoken && this.pageActive && this.isRunning) { this.voiceStatusText = '语音播报暂不可用，文字提醒仍有效'; }
   }
@@ -678,6 +678,11 @@ struct ClientPage {
     }
   }
 
+  private voiceServerUrl(): string {
+    const address: string = this.sttAddress.trim().replace(/\/+$/, '');
+    return /^https?:\/\//i.test(address) ? address : 'http://' + address + ':' + DEFAULT_STT_PORT;
+  }
+
   private async startVoiceInput(): Promise<void> {
     if (this.isListening) {
       this.voiceService.stop();
@@ -698,7 +703,7 @@ struct ClientPage {
 
     this.voiceMode = this.voiceService.getMode();
 
-    const sttUrl: string = `http://${this.sttAddress}:${DEFAULT_STT_PORT}/asr`;
+    const sttUrl: string = this.voiceServerUrl() + '/asr';
 
     // 先测连通性
     const reachable: boolean = await this.voiceService.testConnection(sttUrl);
@@ -984,7 +989,7 @@ struct ClientPage {
 
               Text('🎙 语音服务').fontSize(12).fontColor('rgba(255,255,255,0.45)')
 
-              TextInput({ text: this.sttAddress, placeholder: '语音服务IP' })
+              TextInput({ text: this.sttAddress, placeholder: '语音服务 IP 或 HTTPS 地址' })
                 .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
                 .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
                 .onChange((v: string) => { this.sttAddress = v; })

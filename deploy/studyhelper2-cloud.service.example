@@ -1,0 +1,19 @@
+[Unit]
+Description=StudyHelper 2 cloud snapshots and environment bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/studyhelper2/cloud-server
+EnvironmentFile=/home/ubuntu/studyhelper2/cloud.env
+ExecStart=@NODE_BINARY@ server.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
