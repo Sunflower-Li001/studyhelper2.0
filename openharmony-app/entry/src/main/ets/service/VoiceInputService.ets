@@ -2,6 +2,7 @@ import { audio } from '@kit.AudioKit';
 import http from '@ohos.net.http';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@ohos.base';
+import { BRIDGE_TOKEN } from './LocalBridgeConfig';
 
 const TAG: string = 'VoiceInput';
 
@@ -80,7 +81,7 @@ function httpPost(url: string, body: string, timeout: number): Promise<string> {
     const req: http.HttpRequest = http.createHttp();
     req.request(url, {
       method: http.RequestMethod.POST,
-      header: { 'Content-Type': 'application/json' },
+      header: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + BRIDGE_TOKEN },
       extraData: body,
       connectTimeout: timeout,
       readTimeout: timeout
@@ -124,25 +125,29 @@ export class VoiceInputService {
   }
 
   async testConnection(serverUrl: string): Promise<boolean> {
+    let httpRequest: http.HttpRequest | null = null;
     try {
+      httpRequest = http.createHttp();
       // 去掉末尾的 /asr，拼上 /health
       const base: string = serverUrl.replace(/\/asr$/, '');
       const healthUrl: string = base + '/health';
-      const httpRequest = http.createHttp();
-      const resp = await httpRequest.request(healthUrl, {
+      const options: http.HttpRequestOptions = {
         method: http.RequestMethod.GET,
+        header: { 'Authorization': 'Bearer ' + BRIDGE_TOKEN },
         connectTimeout: 5000,
         readTimeout: 5000
-      });
-      httpRequest.destroy();
+      };
+      const resp: http.HttpResponse = await httpRequest.request(healthUrl, options);
       if (resp.responseCode === 200) {
         const obj: Record<string, Object> = JSON.parse(resp.result as string);
-        return obj['status'] === 'ok';
+        return obj['status'] === 'ok' && obj['asr'] === true;
       }
       return false;
     } catch (e) {
       hilog.error(0x0000, TAG, `testConnection FAIL: ${JSON.stringify(e)}`);
       return false;
+    } finally {
+      httpRequest?.destroy();
     }
   }
 

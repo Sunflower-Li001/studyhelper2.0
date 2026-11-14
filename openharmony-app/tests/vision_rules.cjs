@@ -55,6 +55,7 @@ require.extensions['.ets'] = (module, filename) => {
     if (target === '@kit.ImageKit') return imageKit;
     if (target === '@kit.CameraKit') return {camera:{CameraFormat:{CAMERA_FORMAT_JPEG:2000,CAMERA_FORMAT_YUV_420_SP:1003}}};
     if (target === '@kit.AbilityKit' || target === '@ohos.net.socket') return {};
+    if (target === '@ohos.base') return {};
     if (target === '@kit.ArkData') return preferenceSdk;
     if (target === '@kit.AudioKit') return audioSdk;
     if (target === '@kit.PerformanceAnalysisKit') return {hilog:{warn(){},info(){},error(){}}};
@@ -371,9 +372,30 @@ function pageMethod(file, name, globals = {}) {
     audioEvents.length=0;const pcm=Buffer.from([0,1,2,3,4,5,6,7]);
     reply=async()=>({responseCode:200,result:JSON.stringify({code:0,pcm:pcm.toString('base64')})});
     assert.equal(await tts.speak('test'),true);
+    assert.equal(requests.at(-1).options.header.Authorization,'Bearer mock-bridge-token-for-tests');
     assert.equal(audioEvents[0].options.streamInfo.samplingRate,24000);
     assert.deepEqual(audioEvents.filter(row=>row.event==='write').flatMap(row=>row.bytes),[...pcm]);
     assert(audioEvents.some(row=>row.event==='drain'));assert.equal(audioEvents.at(-1).event,'release');
+  });
+  await test('Cloud voice accepts HTTPS prefixes and preserves LAN address compatibility', () => {
+    const url=pageMethod('ClientPage','voiceServerUrl',{DEFAULT_STT_PORT:'8080'});
+    assert.equal(url.call({sttAddress:'192.168.1.4'}),'http://192.168.1.4:8080');
+    assert.equal(url.call({sttAddress:' https://voice.example/studyhelper-voice/ '}),'https://voice.example/studyhelper-voice');
+    assert.equal(url.call({sttAddress:'http://voice.example:18080/'}),'http://voice.example:18080');
+  });
+  await test('Voice readiness requires a loaded recognizer and authenticates the health request', async () => {
+    const {VoiceInputService}=load('VoiceInputService');const voice=new VoiceInputService();
+    for(const ready of [false,true]){
+      reply=async()=>({responseCode:200,result:JSON.stringify({status:'ok',asr:ready})});
+      assert.equal(await voice.testConnection('https://voice.example/studyhelper-voice/asr'),ready);
+      assert.equal(requests.at(-1).url,'https://voice.example/studyhelper-voice/health');
+      assert.equal(requests.at(-1).options.header.Authorization,'Bearer mock-bridge-token-for-tests');
+    }
+    const before=destroyed;reply=async()=>{throw Error('network failure');};
+    assert.equal(await voice.testConnection('https://voice.example/asr'),false);assert.equal(destroyed,before+1);
+    const create=http.createHttp;
+    try{http.createHttp=()=>{throw Error('HTTP unavailable');};assert.equal(await voice.testConnection('https://voice.example/asr'),false);}
+    finally{http.createHttp=create;}
   });
   await test('TTS rejects service errors instead of reporting a silent success', async () => {
     const {TtsHttpService}=load('TtsHttpService');const tts=new TtsHttpService();tts.setServerUrl('http://local-test.invalid');

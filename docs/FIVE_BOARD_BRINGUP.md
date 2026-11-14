@@ -41,7 +41,7 @@ ESP8266 需要支持 `AT+MQTTUSERCFG`、`AT+MQTTCONN`、`AT+MQTTPUB`、`AT+MQTTS
 4. 在 `openharmony-app/cloud-server` 复制 `.env.example` 为 `.env`，设置 `BRIDGE_MODE=live`、`MQTT_URL`、`MQTT_USERNAME`、`MQTT_PASSWORD`。`HOST` 填电脑在该网络的实际 IP；`BRIDGE_TOKEN` 使用自己的至少 16 字符随机令牌，`BRIDGE_ROOM` 与应用一致。在该目录运行 `npm start`，监听端口默认 8081。
 5. 在 `openharmony-app/entry/src/main/ets/service/LocalBridgeConfig.ets` 设置 `BRIDGE_ENABLED=true`、`BRIDGE_URL=http://电脑实际IP:8081`，并与服务使用相同房间和令牌。重新构建 HAP 后安装。开发板不能使用电脑的 `127.0.0.1` 地址访问服务；检查局域网可达性及防火墙对应端口。
 
-当前本机安装包保留桥接关闭状态，可先验证原生界面和 A/B 配对。完成第 4—5 步后再更新安装包，验收五板环境链路。需要语音和云快照时，另按应用说明填写可达服务地址；本地 RKNN 模型与运行库也需单独准备。
+源码模板默认关闭桥接。2026-11-14 的本机上板包已启用 HTTPS 云端语音、快照和 live 环境桥接，日常运行不需要电脑常驻；自行克隆编译时仍需填写自己的私有配置。云端配置及回退见 [部署说明](CLOUD_DEPLOYMENT.md)。A/B 配对依然填写 B 板的局域网 IP；本地 RKNN 模型与运行库需单独准备。
 
 完整数据链为：A → TCP → B → HTTP 桥接 → 云端 MQTT → ESP8266 网关 → LoRa 采集/执行节点。节点反馈沿反向链路返回。手机网页可作为同一服务的附加入口，不计入五块板。
 

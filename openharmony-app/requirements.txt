@@ -1,7 +1,7 @@
 Flask
 miniaudio
 vosk
-edge-tts
+edge-tts>=7.3.1,<8
 numpy
 Pillow
 onnxruntime

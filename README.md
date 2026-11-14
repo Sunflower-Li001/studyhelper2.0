@@ -36,6 +36,8 @@ ohpm install
 
 在本机填写 API Key、服务器地址和 DevEco Studio 生成的签名配置，再构建安装。同一应用分别选择学习端 A 和森林端 B，B 使用 TCP 9090 接收 A 的任务与状态消息。
 
+语音、森林快照和环境桥接可以部署到云端，使日常使用脱离电脑。应用语音地址支持完整 HTTPS URL，识别、播报及环境接口带鉴权；独立目录、systemd、Nginx 路由与回退步骤见 [云端部署说明](docs/CLOUD_DEPLOYMENT.md)。
+
 可选服务位于 `openharmony-app`：
 
 - 森林快照：在 `cloud-server` 中执行 `npm ci`、`npm start`，默认端口 8081。
@@ -100,7 +102,7 @@ node --test web-vr/tests/*.test.mjs
 node --test openharmony-app/cloud-server/tests/*.test.cjs
 ```
 
-本机软件回归共 108 项：58 项鸿蒙逻辑、20 项桥接/快照/实际本机 MQTT 联调、13 项网页逻辑、17 项模型和语音服务检查。Linux CI 另运行 5 项真实 Node-API 异步测试，以及 C++ AddressSanitizer/UBSan 验证程序，共 113 项计数检查。测试 SDK 和设备替身的范围见验证记录。
+本机软件回归共 110 项：60 项鸿蒙逻辑、20 项桥接/快照/实际本机 MQTT 联调、13 项网页逻辑、17 项模型和语音服务检查。Linux CI 另运行 5 项真实 Node-API 异步测试，以及 C++ AddressSanitizer/UBSan 验证程序，共 115 项计数检查。测试 SDK 和设备替身的范围见验证记录。
 
 鸿蒙 HAP 已完成 arm64-v8a/x86_64 Native 编译、打包与本机签名。三套 STM32 固件使用本机 Keil ARMCC 5.06 编译，均 0 错误、0 警告；复现命令为 `./scripts/build-firmware.ps1`，可用 `-KeilPath` 指定工具路径。生成文件不提交 Git。实物摄像头、双板协作、NPU 与外设动作仍需验收。
 
