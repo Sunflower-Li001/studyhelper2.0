@@ -402,6 +402,40 @@ function pageMethod(file, name, globals = {}) {
     audioEvents.length=0;reply=async()=>({responseCode:200,result:JSON.stringify({code:-1,message:'unavailable'})});
     assert.equal(await tts.speak('test'),false);assert.equal(audioEvents.length,0);
   });
+  await test('Cloud voice status updates without pairing and never probes an unconfigured address', async () => {
+    const refresh=pageMethod('ClientPage','refreshVoiceAvailability');let calls=0,ready=true;
+    const state={pageActive:true,voiceHealthTimerId:1,voiceHealthGeneration:0,sttAddress:'https://voice.example',
+      voiceServerUrl(){return this.sttAddress;},voiceService:{testConnection:async()=>{calls++;return ready;}},
+      connectionState:'disconnected',voiceAvailability:'checking'};
+    await refresh.call(state);assert.equal(state.voiceAvailability,'ready');assert.equal(state.connectionState,'disconnected');
+    ready=false;await refresh.call(state);assert.equal(state.voiceAvailability,'unavailable');assert.equal(calls,2);
+    state.sttAddress='YOUR_STT_HOST';await refresh.call(state);assert.equal(state.voiceAvailability,'unconfigured');assert.equal(calls,2);
+    state.sttAddress='https://voice.example';state.voiceService.testConnection=async()=>{throw Error('offline');};
+    await refresh.call(state);assert.equal(state.voiceAvailability,'unavailable');
+  });
+  await test('Late voice probes cannot overwrite newer results, changed addresses or a hidden page', async () => {
+    const refresh=pageMethod('ClientPage','refreshVoiceAvailability');const pending=[];
+    const state={pageActive:true,voiceHealthTimerId:1,voiceHealthGeneration:0,sttAddress:'https://voice.example',
+      voiceServerUrl(){return this.sttAddress;},voiceService:{testConnection:()=>new Promise(resolve=>pending.push(resolve))},voiceAvailability:'checking'};
+    const older=refresh.call(state),newer=refresh.call(state);pending[1](false);await newer;pending[0](true);await older;
+    assert.equal(state.voiceAvailability,'unavailable');
+    const changed=refresh.call(state);state.sttAddress='https://new.example';pending[2](true);await changed;
+    assert.equal(state.voiceAvailability,'checking');
+    const hidden=refresh.call(state);state.voiceHealthTimerId=-1;state.voiceHealthGeneration++;pending[3](true);await hidden;
+    assert.equal(state.voiceAvailability,'checking');
+  });
+  await test('Voice monitoring starts immediately and leaves only one polling timer, then stops on exit', () => {
+    const timers=new Map();let nextId=1,checks=0;
+    const stop=pageMethod('ClientPage','stopVoiceHealthChecks',{clearInterval:id=>timers.delete(id)});
+    const start=pageMethod('ClientPage','startVoiceHealthChecks',{setInterval:(fn,ms)=>{assert.equal(ms,30000);const id=nextId++;timers.set(id,fn);return id;}});
+    const state={pageActive:true,voiceHealthTimerId:-1,voiceHealthGeneration:0,
+      stopVoiceHealthChecks(){stop.call(this);},refreshVoiceAvailability(){checks++;}};
+    start.call(state);assert.equal(checks,1);assert.equal(timers.size,1);
+    start.call(state);assert.equal(checks,2);assert.equal(timers.size,1);
+    [...timers.values()][0]();assert.equal(checks,3);const generation=state.voiceHealthGeneration;
+    stop.call(state);assert.equal(timers.size,0);assert.equal(state.voiceHealthTimerId,-1);assert(state.voiceHealthGeneration>generation);
+    state.pageActive=false;start.call(state);assert.equal(checks,3);assert.equal(timers.size,0);
+  });
   await test('An old photo completing after camera shutdown cannot trigger another vision request', async () => {
     const camera=new Camera();let resolvePhoto,calls=0;
     camera.aiAnalyzer={reset(){},setLastJpegBase64(){calls++;},tryTriggerAi(){calls++;},getLastVerdict(){return null;}};

@@ -36,6 +36,10 @@ struct ClientPage {
   @State private serverPortText: string = '9090';
   @State private pairCode: string = '4286';
   @State private sttAddress: string = DEFAULT_STT_ADDRESS;
+  @State private voiceAvailability: string = 'checking';
+  @State private showVoiceSettings: boolean = false;
+  private voiceHealthTimerId: number = -1;
+  private voiceHealthGeneration: number = 0;
   @State private lanProbeText: string = '';
   @State private cameraPermissionReady: boolean = false;
   @State private cameraPreviewReady: boolean = false;
@@ -106,6 +110,14 @@ struct ClientPage {
       win.setWindowSystemBarProperties({ statusBarContentColor: '#ffffff' });
     }).catch(() => {});
     this.ttsService.setServerUrl(this.voiceServerUrl());
+  }
+
+  onPageShow(): void {
+    this.startVoiceHealthChecks();
+  }
+
+  onPageHide(): void {
+    this.stopVoiceHealthChecks();
   }
 
   private getConnectionText(): string {
@@ -289,6 +301,7 @@ struct ClientPage {
 
   aboutToDisappear(): void {
     this.pageActive = false;
+    this.stopVoiceHealthChecks();
     this.connectionWanted = false;
     this.clearConnectionTimers();
     this.clearPrepareTimer();
@@ -683,6 +696,43 @@ struct ClientPage {
     return /^https?:\/\//i.test(address) ? address : 'http://' + address + ':' + DEFAULT_STT_PORT;
   }
 
+  private startVoiceHealthChecks(): void {
+    this.stopVoiceHealthChecks();
+    if (!this.pageActive) { return; }
+    this.voiceHealthTimerId = setInterval(() => { this.refreshVoiceAvailability(); }, 30000) as number;
+    this.refreshVoiceAvailability();
+  }
+
+  private stopVoiceHealthChecks(): void {
+    if (this.voiceHealthTimerId >= 0) { clearInterval(this.voiceHealthTimerId); this.voiceHealthTimerId = -1; }
+    this.voiceHealthGeneration += 1;
+  }
+
+  private async refreshVoiceAvailability(): Promise<void> {
+    if (!this.pageActive || this.voiceHealthTimerId < 0) { return; }
+    const generation: number = ++this.voiceHealthGeneration;
+    if (this.sttAddress.trim().length === 0 || this.sttAddress.includes('YOUR_')) {
+      this.voiceAvailability = 'unconfigured';
+      return;
+    }
+    const url: string = this.voiceServerUrl();
+    this.voiceAvailability = 'checking';
+    let ready: boolean = false;
+    try { ready = await this.voiceService.testConnection(url + '/asr'); } catch (_error) {}
+    if (!this.pageActive || this.voiceHealthTimerId < 0 || generation !== this.voiceHealthGeneration
+        || url !== this.voiceServerUrl()) { return; }
+    this.voiceAvailability = ready ? 'ready' : 'unavailable';
+  }
+
+  private voiceAvailabilityText(): string {
+    switch (this.voiceAvailability) {
+      case 'ready': return '识别就绪';
+      case 'unavailable': return '暂不可用';
+      case 'unconfigured': return '未配置地址';
+      default: return '检测中';
+    }
+  }
+
   private async startVoiceInput(): Promise<void> {
     if (this.isListening) {
       this.voiceService.stop();
@@ -999,22 +1049,40 @@ struct ClientPage {
                 .fontSize(12)
                 .fontColor(this.connectionState === ConnectionState.CONNECTED ? '#4ADE80' : '#EF4444')
 
-              Divider().color('rgba(255,255,255,0.1)').strokeWidth(0.5)
-
-              Text('🎙 云端语音').fontSize(12).fontColor('rgba(255,255,255,0.65)')
-              Text('语音与 B 板配对独立，使用预置地址时无需修改；更换语音服务时再填写下方地址。')
-                .fontSize(12).fontColor('rgba(255,255,255,0.65)').lineHeight(18).width('100%')
-
-              TextInput({ text: this.sttAddress, placeholder: '独立语音服务地址（支持 HTTPS）' })
-                .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
-                .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
-                .onChange((v: string) => { this.sttAddress = v; })
-
             }
             .width('90%').padding(16).borderRadius(16)
             .backgroundColor('rgba(255,255,255,0.12)')
             .border({ width: 1, color: 'rgba(134,239,172,0.15)' })
           }
+
+          Column({ space: 8 }) {
+            Row({ space: 8 }) {
+              Text('🎙 云端语音').fontSize(14).fontWeight(FontWeight.Medium).fontColor('#FFFFFF')
+              Blank()
+              Text(this.voiceAvailabilityText()).fontSize(12)
+                .fontColor(this.voiceAvailability === 'ready' ? '#4ADE80' : this.voiceAvailability === 'unavailable' ? '#FCA5A5' : '#FCD34D')
+              Button(this.showVoiceSettings ? '收起' : '设置').height(30).fontSize(11)
+                .fontColor('#FFFFFF').backgroundColor('rgba(255,255,255,0.14)')
+                .enabled(!this.isTaskPublished)
+                .onClick(() => { this.showVoiceSettings = !this.showVoiceSettings; })
+            }.width('100%')
+            Text('联网后自动使用，无需手动连接；识别状态每 30 秒刷新。')
+              .fontSize(12).fontColor('rgba(255,255,255,0.65)').lineHeight(18).width('100%')
+            if (this.showVoiceSettings && !this.isTaskPublished) {
+              TextInput({ text: this.sttAddress, placeholder: '语音服务地址（支持 HTTPS）' })
+                .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
+                .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
+                .onChange((v: string) => {
+                  this.sttAddress = v;
+                  this.voiceHealthGeneration += 1;
+                  this.voiceAvailability = 'checking';
+                })
+                .onBlur(() => { this.refreshVoiceAvailability(); })
+            }
+          }
+          .width('90%').padding(14).borderRadius(16)
+          .backgroundColor('rgba(255,255,255,0.12)')
+          .border({ width: 1, color: 'rgba(134,239,172,0.15)' })
 
           // — 演示模式 (仅在有任务时) —
           if (this.isTaskPublished) {
