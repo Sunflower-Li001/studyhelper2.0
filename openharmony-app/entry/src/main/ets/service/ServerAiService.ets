@@ -1,4 +1,5 @@
 import http from '@ohos.net.http';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { DEEPSEEK_API_KEY } from './LocalAiConfig';
 
 export class ServerAiService {
@@ -13,7 +14,7 @@ export class ServerAiService {
       + '{"type":"text","text":' + JSON.stringify(prompt) + '},'
       + '{"type":"image_url","image_url":{"url":' + JSON.stringify('data:image/jpeg;base64,' + jpegBase64)
       + '}}]}],"thinking":{"type":"disabled"},"max_tokens":512,"response_format":{"type":"json_object"}}';
-    return ServerAiService.httpPost(requestJson);
+    return ServerAiService.httpPost(requestJson, true);
   }
 
   static async callDeepSeekDirect(prompt: string): Promise<string> {
@@ -70,13 +71,13 @@ export class ServerAiService {
     return result;
   }
 
-  private static async httpPost(requestJson: string): Promise<string> {
+  private static async httpPost(requestJson: string, vision: boolean = false): Promise<string> {
     if (ServerAiService.API_KEY === '' || ServerAiService.API_KEY === 'YOUR_API_KEY_HERE') {
       return 'err_missing_ai_api_key';
     }
     const httpRequest: http.HttpRequest = http.createHttp();
     try {
-      const response: http.HttpResponse = await httpRequest.request(ServerAiService.API_URL, {
+      const options: http.HttpRequestOptions = {
         method: http.RequestMethod.POST,
         header: {
           'Content-Type': 'application/json',
@@ -85,7 +86,9 @@ export class ServerAiService {
         extraData: requestJson,
         connectTimeout: 15000,
         readTimeout: 30000
-      });
+      };
+      const response: http.HttpResponse = await httpRequest.request(ServerAiService.API_URL, options);
+      if (vision) { console.info(`[FocusAI] HTTP status=${response.responseCode}`); }
       if (response.responseCode === 200 && response.result !== undefined && response.result !== null) {
         const rawResult: Object = response.result;
         let resultStr: string = '';
@@ -117,6 +120,12 @@ export class ServerAiService {
       }
       return 'http_' + response.responseCode;
     } catch (caught) {
+      if (vision) {
+        const error: BusinessError = caught as BusinessError;
+        const code: string = error !== null && error !== undefined && typeof error.code === 'number' ? String(error.code) : 'unknown';
+        console.warn(`[FocusAI] request or response parsing failed, code=${code}`);
+        return 'err_request_' + code;
+      }
       const _msg: string = String(caught);
       return 'err_' + _msg;
     } finally {

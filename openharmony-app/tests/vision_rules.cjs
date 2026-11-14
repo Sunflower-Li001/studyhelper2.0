@@ -113,6 +113,13 @@ function pageMethod(file, name, globals = {}) {
     }
     for (const value of ['', '[]', 'null', 'bad json', '{}', 'err_missing_ai_api_key']) assert.equal(P.parse(value, 123).signal, D.UNKNOWN);
   });
+  await test('Vision transport failures stay unknown and expose an actionable cause', () => {
+    for (const [response, expected] of [['http_401','API Key'],['http_402','余额'],['http_429','受限'],['http_503','暂不可用'],['http_200','缺少识别内容'],['err_request_2300028','超时']]) {
+      const verdict=P.parse(response,123);
+      assert.equal(verdict.signal,D.UNKNOWN);assert.equal(verdict.confidence,0);assert.equal(verdict.ts,123);
+      assert(verdict.reasoning.includes(expected),response);
+    }
+  });
   await test('Away requires empty-seat evidence; phone behavior maps to suspected deviation', () => {
     assert.equal(P.parse(observation({signal:'away', person_count:0, evidence:'empty_seat'}), 123).signal, D.NO_FACE);
     assert.equal(P.parse(observation({signal:'away', person_count:0, evidence:'unclear'}), 123).signal, D.UNKNOWN);
@@ -155,6 +162,14 @@ function pageMethod(file, name, globals = {}) {
   await test('HTTP request resources are released on network failure', async () => {
     const before=destroyed; reply=async()=>{throw new Error('mock network error');};
     assert((await API.callVisionDirect('json','AA==')).startsWith('err_')); assert.equal(destroyed,before+1);
+  });
+  await test('Vision preserves network error codes without exposing request or error text', async () => {
+    const before=destroyed;
+    reply=async()=>{throw {code:2300028,message:'private-error-text'};};
+    assert.equal(await API.callVisionDirect('json','AA=='),'err_request_2300028');
+    reply=async()=>{throw undefined;};
+    assert.equal(await API.callVisionDirect('json','AA=='),'err_request_unknown');
+    assert.equal(destroyed,before+2);
   });
   await test('Camera cannot turn a normal frame-difference result into learning', async () => {
     const camera = new Camera(); let result;
