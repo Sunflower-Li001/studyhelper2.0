@@ -76,7 +76,9 @@ export class AiFocusAnalyzer {
     try {
       const response: string = await ServerAiService.callVisionDirect(prompt, jpegBase64);
       if (generation === this.generation) {
-        this.lastAiVerdict = VisionVerdictParser.parse(response, observedAt);
+        // 请求错误按返回时间展示；视觉结论仍按采图时间过期。
+        const diagnostic: boolean = response.startsWith('http_') || response.startsWith('err_');
+        this.lastAiVerdict = VisionVerdictParser.parse(response, diagnostic ? systemDateTime.getTime() : observedAt);
         console.info(`[FocusAI] completed elapsedMs=${systemDateTime.getTime() - this.lastAiTime}, evidenceAgeMs=${systemDateTime.getTime() - observedAt}, signal=${this.lastAiVerdict.signal}, confidence=${this.lastAiVerdict.confidence}`);
       }
     } catch (_error) {

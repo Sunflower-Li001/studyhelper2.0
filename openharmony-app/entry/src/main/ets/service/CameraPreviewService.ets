@@ -238,8 +238,34 @@ export class CameraPreviewService {
       const source = image.createImageSource(jpegComp.byteBuffer);
       let pixelMap: image.PixelMap | null = null;
       let rgbaBuf: ArrayBuffer = new ArrayBuffer(0);
+      let frameWidth: number = img.size.width;
+      let frameHeight: number = img.size.height;
+      let frameStride: number = frameWidth * 4;
       try {
-        pixelMap = await source.createPixelMap();
+        // 原始照片约 1 MB；缩小并重新编码，减少热点上传延迟。
+        const scale: number = Math.min(1, 640 / Math.max(frameWidth, frameHeight));
+        const decoding: image.DecodingOptions = {
+          desiredSize: { width: Math.max(1, Math.round(frameWidth * scale)), height: Math.max(1, Math.round(frameHeight * scale)) },
+          desiredPixelFormat: image.PixelMapFormat.RGBA_8888
+        };
+        pixelMap = await source.createPixelMap(decoding);
+        const info: image.ImageInfo = await pixelMap.getImageInfo();
+        frameWidth = info.size.width;
+        frameHeight = info.size.height;
+        frameStride = pixelMap.getBytesNumberPerRow();
+        const packer: image.ImagePacker = image.createImagePacker();
+        try {
+          const packing: image.PackingOption = { format: 'image/jpeg', quality: 65 };
+          const upload: ArrayBuffer = await packer.packing(pixelMap, packing);
+          if (generation !== this.generation) { return false; }
+          const compactBase64: string = new util.Base64Helper().encodeToStringSync(new Uint8Array(upload));
+          this.aiAnalyzer.setLastJpegBase64(compactBase64);
+          console.info(`[FocusCam] upload JPEG size=${frameWidth}x${frameHeight}, bytes=${upload.byteLength}`);
+        } catch (_error) {
+          console.warn('[FocusCam] JPEG compaction unavailable, using original JPEG');
+        } finally {
+          try { await packer.release(); } catch (_error) {}
+        }
         rgbaBuf = new ArrayBuffer(pixelMap.getPixelBytesNumber());
         await pixelMap.readPixelsToBuffer(rgbaBuf);
       } finally {
@@ -249,7 +275,7 @@ export class CameraPreviewService {
       if (generation !== this.generation) { return false; }
 
       const motionResult = this.frameAnalyzer.analyzeLuma(
-        rgbaBuf, img.size.width * 4, img.size.width, img.size.height);
+        rgbaBuf, frameStride, frameWidth, frameHeight);
       console.info(`[FocusCam] frame: ${motionResult.message}`);
 
       // 帧差保留为活动诊断，不直接推断专注、空闲或离席。
