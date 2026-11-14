@@ -17,9 +17,9 @@ const http = {RequestMethod: {POST: 'POST', GET: 'GET'}, HttpDataType:{STRING:0,
 })};
 const localNative = {initialize:async()=>'{"initialized":true}',infer:async()=>'{"backend":"rknn","elapsedMs":1,"detections":[]}',release:async()=>'{"released":true}',status:()=>'{"initialized":false}'};
 const imageKit = {image: {ComponentType: {JPEG: 1}, PixelMapFormat:{RGBA_8888:3}, createImageSource: () => ({
-  createPixelMap: async () => ({getPixelBytesNumber: () => 4, readPixelsToBuffer: async () => {}, release: async () => {}}),
+  createPixelMap: async () => ({getImageInfo:async()=>({size:{width:1,height:1}}),getBytesNumberPerRow:()=>4,getPixelBytesNumber: () => 4, readPixelsToBuffer: async () => {}, release: async () => {}}),
   release: async () => {}
-})}};
+}),createImagePacker:()=>({packing:async()=>new ArrayBuffer(2),release:async()=>{}})}};
 const preferenceValues = new Map();
 let preferenceFlushes = 0;
 const preferenceSdk = {preferences:{getPreferencesSync:()=>({
@@ -178,6 +178,35 @@ function pageMethod(file, name, globals = {}) {
     camera.detectionCallback=value=>{result=value;};
     assert.equal(await camera.doAnalyzeH({size:{width:1,height:1},getComponent:async()=>({byteBuffer:new ArrayBuffer(4)})}),true);
     assert.equal(result.signal,D.UNKNOWN); assert.equal(result.faceInfo.visible,false);
+  });
+  await test('Camera uploads bounded JPEGs, uses actual decoded geometry and survives a missing encoder', async () => {
+    const originalSource=imageKit.image.createImageSource,originalPacker=imageKit.image.createImagePacker;
+    try {
+      for(const encoderFails of [false,true]){
+        let decoding,packing,frame;const encoded=[];let released=0,triggered=0;
+        imageKit.image.createImageSource=()=>({createPixelMap:async options=>{decoding=options;return {
+          getImageInfo:async()=>({size:{width:640,height:480}}),getBytesNumberPerRow:()=>2576,
+          getPixelBytesNumber:()=>2576*480,readPixelsToBuffer:async()=>{},release:async()=>{released++;}
+        };},release:async()=>{released++;}});
+        imageKit.image.createImagePacker=()=>({packing:async(_pixels,options)=>{packing=options;if(encoderFails)throw Error('encoder unavailable');return new ArrayBuffer(32);},release:async()=>{released++;}});
+        const camera=new Camera();camera.aiAnalyzer={setLastJpegBase64(v){encoded.push(v);},tryTriggerAi(){triggered++;},getLastVerdict(){return null;}};
+        camera.frameAnalyzer={analyzeLuma(_buffer,stride,width,height){frame={stride,width,height};return {message:'test'};}};
+        assert.equal(await camera.doAnalyzeH({size:{width:1280,height:960},getComponent:async()=>({byteBuffer:new ArrayBuffer(512)})}),true);
+        assert.deepEqual(decoding.desiredSize,{width:640,height:480});assert.equal(packing.format,'image/jpeg');
+        assert.deepEqual(frame,{stride:2576,width:640,height:480});assert.equal(released,3);assert.equal(triggered,1);
+        assert.equal(encoded.length,encoderFails?1:2);if(!encoderFails)assert(encoded[1].length<encoded[0].length);
+      }
+    }finally{imageKit.image.createImageSource=originalSource;imageKit.image.createImagePacker=originalPacker;}
+  });
+  await test('A slow network failure remains visible without refreshing any learning evidence', async () => {
+    const original=API.callVisionDirect;let finish;
+    try {
+      API.callVisionDirect=()=>new Promise(resolve=>{finish=resolve;});
+      const ai=new AI();ai.setLastJpegBase64('AA==');ai.tryTriggerAi();clock+=30100;
+      finish('err_request_2300028');await flush();const verdict=ai.getLastVerdict();
+      assert(verdict);assert.equal(verdict.signal,D.UNKNOWN);assert.equal(verdict.confidence,0);
+      assert(verdict.reasoning.includes('超时'));assert.equal(verdict.ts,clock);
+    }finally{API.callVisionDirect=original;}
   });
   await test('Captured evidence expires and old-session requests cannot overwrite new sessions', async () => {
     let resolveOld,resolveNew; let calls=0;
