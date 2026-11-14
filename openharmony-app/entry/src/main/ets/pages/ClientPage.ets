@@ -974,7 +974,7 @@ struct ClientPage {
                   .position({ x: '1%', y: '1%' })
 
                 // — AI 分析状态 —
-                if (this.lastAiSignal.length > 0 && this.isRunning && this.focusState !== FocusState.IDLE) {
+                if (this.lastAiSignal.length > 0 && this.isRunning) {
                   Row({ space: 4 }) {
                     Text('AI')
                       .fontSize(10).fontColor('#A78BFA').fontWeight(FontWeight.Bold)

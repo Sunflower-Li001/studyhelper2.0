@@ -12,7 +12,7 @@ export class VisionVerdictParser {
     const unknown: AiFocusVerdict = {
       signal: DetectionSignal.UNKNOWN,
       confidence: 0,
-      reasoning: response === 'err_missing_ai_api_key' ? '视觉服务未配置，待确认' : '视觉证据不足，待确认',
+      reasoning: VisionVerdictParser.failureReason(response),
       ts: observedAt
     };
     try {
@@ -51,5 +51,19 @@ export class VisionVerdictParser {
     } catch (_error) {
       return unknown;
     }
+  }
+
+  private static failureReason(response: string): string {
+    if (response === 'err_missing_ai_api_key') { return '视觉服务未配置，请检查 API Key'; }
+    if (response === 'http_400') { return '视觉请求被拒绝（HTTP 400），请检查模型和图片格式'; }
+    if (response === 'http_401') { return '视觉鉴权失败（HTTP 401），请检查 API Key'; }
+    if (response === 'http_402') { return '视觉账号余额不足（HTTP 402）'; }
+    if (response === 'http_403') { return '视觉访问被拒绝（HTTP 403），请检查账号权限'; }
+    if (response === 'http_429') { return '视觉请求受限（HTTP 429），等待后重试'; }
+    if (/^http_5\d\d$/.test(response)) { return '视觉服务暂不可用（' + response.replace('_', ' ') + '）'; }
+    if (response === 'http_200') { return '视觉服务返回缺少识别内容'; }
+    if (response === 'err_request_2300028') { return '视觉请求超时，请检查网络和图片上传耗时'; }
+    if (response.startsWith('err_request_')) { return '视觉请求或返回解析失败（' + response.slice(12, 32) + '）'; }
+    return '视觉证据不足，待确认';
   }
 }

@@ -37,6 +37,7 @@ export class AiFocusAnalyzer {
   getLastVerdict(): AiFocusVerdict | null {
     if (this.lastAiVerdict !== null
       && systemDateTime.getTime() - this.lastAiVerdict.ts > this.MAX_EVIDENCE_AGE_MS) {
+      console.warn(`[FocusAI] discarded stale evidence, ageMs=${systemDateTime.getTime() - this.lastAiVerdict.ts}`);
       this.lastAiVerdict = null;
     }
     return this.lastAiVerdict;
@@ -49,6 +50,7 @@ export class AiFocusAnalyzer {
     }
     this.aiBusy = true;
     this.lastAiTime = now;
+    console.info(`[FocusAI] start backend=${USE_LOCAL_YOLO ? 'local-yolo' : 'deepseek-flash'}, jpegBase64Bytes=${this.lastJpegBase64.length}`);
     this.doAiAnalyze(this.lastJpegBase64, this.lastJpegAt, this.generation);
   }
 
@@ -75,6 +77,7 @@ export class AiFocusAnalyzer {
       const response: string = await ServerAiService.callVisionDirect(prompt, jpegBase64);
       if (generation === this.generation) {
         this.lastAiVerdict = VisionVerdictParser.parse(response, observedAt);
+        console.info(`[FocusAI] completed elapsedMs=${systemDateTime.getTime() - this.lastAiTime}, evidenceAgeMs=${systemDateTime.getTime() - observedAt}, signal=${this.lastAiVerdict.signal}, confidence=${this.lastAiVerdict.confidence}`);
       }
     } catch (_error) {
       if (generation === this.generation) {
