@@ -970,38 +970,46 @@ struct ClientPage {
           // — 连接设置卡片 — 仅播种前
           if (!this.isTaskPublished) {
             Column({ space: 10 }) {
-              TextInput({ text: this.serverAddress, placeholder: '服务端IP' })
+              Text('连接 B 板 · 森林核心')
+                .fontSize(14).fontWeight(FontWeight.Medium).fontColor('#FFFFFF')
+              Text('两块板接入同一 Wi-Fi。在 B 板开启 A/B 配对后，依次填写其 IP、端口和配对码。')
+                .fontSize(12).fontColor('rgba(255,255,255,0.65)').lineHeight(18).width('100%')
+
+              TextInput({ text: this.serverAddress, placeholder: 'B 板局域网 IP' })
                 .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
                 .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
                 .onChange((v: string) => { this.serverAddress = v; })
 
-              TextInput({ text: this.serverPortText, placeholder: '服务端端口' })
+              TextInput({ text: this.serverPortText, placeholder: 'B 板端口（默认 9090）' })
                 .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
                 .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
                 .onChange((v: string) => { this.serverPortText = v; })
 
-              TextInput({ text: this.pairCode, placeholder: '配对码' })
+              TextInput({ text: this.pairCode, placeholder: 'B 板显示的四位配对码' })
                 .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
                 .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
                 .onChange((v: string) => { this.pairCode = v; })
 
+              Button('🔗 连接 B 板')
+                .width('100%').height(42).borderRadius(10)
+                .backgroundColor('rgba(134,239,172,0.2)').fontColor('#86EFAC').fontSize(14).fontWeight(FontWeight.Medium)
+                .onClick(() => { this.reconnectAttempts = 0; this.connectServer(); })
+
+              Text(this.lanProbeText || this.getConnectionText())
+                .fontSize(12)
+                .fontColor(this.connectionState === ConnectionState.CONNECTED ? '#4ADE80' : '#EF4444')
+
               Divider().color('rgba(255,255,255,0.1)').strokeWidth(0.5)
 
-              Text('🎙 语音服务').fontSize(12).fontColor('rgba(255,255,255,0.45)')
+              Text('🎙 云端语音').fontSize(12).fontColor('rgba(255,255,255,0.65)')
+              Text('语音与 B 板配对独立，使用预置地址时无需修改；更换语音服务时再填写下方地址。')
+                .fontSize(12).fontColor('rgba(255,255,255,0.65)').lineHeight(18).width('100%')
 
-              TextInput({ text: this.sttAddress, placeholder: '语音服务 IP 或 HTTPS 地址' })
+              TextInput({ text: this.sttAddress, placeholder: '独立语音服务地址（支持 HTTPS）' })
                 .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
                 .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
                 .onChange((v: string) => { this.sttAddress = v; })
 
-              Button('🔗 连接森林核心')
-                .width('100%').height(42).borderRadius(10)
-                .backgroundColor('rgba(134,239,172,0.2)').fontColor('#86EFAC').fontSize(14).fontWeight(FontWeight.Medium)
-                  .onClick(() => { this.reconnectAttempts = 0; this.connectServer(); })
-
-              Text(this.lanProbeText)
-                .fontSize(12)
-                .fontColor(this.connectionState === ConnectionState.CONNECTED ? '#4ADE80' : '#EF4444')
             }
             .width('90%').padding(16).borderRadius(16)
             .backgroundColor('rgba(255,255,255,0.12)')
