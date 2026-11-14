@@ -102,7 +102,7 @@ node --test web-vr/tests/*.test.mjs
 node --test openharmony-app/cloud-server/tests/*.test.cjs
 ```
 
-本机软件回归共 110 项：60 项鸿蒙逻辑、20 项桥接/快照/实际本机 MQTT 联调、13 项网页逻辑、17 项模型和语音服务检查。Linux CI 另运行 5 项真实 Node-API 异步测试，以及 C++ AddressSanitizer/UBSan 验证程序，共 115 项计数检查。测试 SDK 和设备替身的范围见验证记录。
+本机软件回归共 113 项：63 项鸿蒙逻辑、20 项桥接/快照/实际本机 MQTT 联调、13 项网页逻辑、17 项模型和语音服务检查。Linux CI 另运行 5 项真实 Node-API 异步测试，以及 C++ AddressSanitizer/UBSan 验证程序，共 118 项计数检查。测试 SDK 和设备替身的范围见验证记录。
 
 鸿蒙 HAP 已完成 arm64-v8a/x86_64 Native 编译、打包与本机签名。三套 STM32 固件使用本机 Keil ARMCC 5.06 编译，均 0 错误、0 警告；复现命令为 `./scripts/build-firmware.ps1`，可用 `-KeilPath` 指定工具路径。生成文件不提交 Git。实物摄像头、双板协作、NPU 与外设动作仍需验收。
 
