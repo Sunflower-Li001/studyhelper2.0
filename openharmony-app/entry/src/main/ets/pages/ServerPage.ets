@@ -1462,6 +1462,10 @@ struct ServerPage {
           // 连接状态卡片
           // ══════════════════════════════════════
           Column({ space: 10 }) {
+            Text('A/B 局域网配对')
+              .fontSize(16).fontWeight(FontWeight.Medium).fontColor('#2D5A3D')
+            Text('先开启配对，再将本机 IP、端口和配对码填写到 A 板。')
+              .fontSize(12).fontColor('#6B7280').width('100%')
             Row({ space: 8 }) {
               Column()
                 .width(12)
@@ -1509,7 +1513,7 @@ struct ServerPage {
             .width('100%')
             .alignItems(VerticalAlign.Center)
 
-            TextInput({ text: this.listenPortText, placeholder: '监听端口' })
+            TextInput({ text: this.listenPortText, placeholder: 'B 板配对端口（默认 9090）' })
               .height(40)
               .borderRadius(8)
               .backgroundColor('#FFFFFF')
@@ -1517,7 +1521,7 @@ struct ServerPage {
               .padding({ left: 12 })
               .onChange((value: string) => { this.listenPortText = value; })
 
-            Button('📡 启动局域网探测')
+            Button('📡 开启 A/B 配对')
               .height(40)
               .width('100%')
               .fontColor('#FFFFFF')
