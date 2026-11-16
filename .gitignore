@@ -44,6 +44,7 @@ test-results/
 *.jks
 local.properties*
 /openharmony-app/build-profile.json5
+/uart-demo/build-profile.json5
 LocalAiConfig.ets
 LocalDeploymentConfig.ets
 LocalBridgeConfig.ets

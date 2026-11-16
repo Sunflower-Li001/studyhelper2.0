@@ -23,7 +23,8 @@ import { LanProbeService } from '../service/LanProbeService';
 import { LanEndpoint } from '../model/LanEndpoint';
 import { LanProbeResult } from '../model/LanProbeResult';
 import { MessageType } from '../model/MessageType';
-import { TcpLanTransport } from '../sync/TcpLanTransport';
+import { BoardTransport } from '../sync/BoardTransport';
+import { BoardLinkSettings, BoardLinkConfig } from '../sync/BoardLinkSettings';
 import { NetworkAddressService } from '../service/NetworkAddressService';
 import { common } from '@kit.AbilityKit';
 import { ForestLocalStore } from '../storage/ForestLocalStore';
@@ -91,7 +92,9 @@ struct ServerPage {
   private isDormant: boolean = false;
   private dormantRecoveryFrame: number = -1;
   private bigTreeRecoveryFrame: number = -1;
-  private tcpTransport: TcpLanTransport = new TcpLanTransport();
+  private tcpTransport: BoardTransport = new BoardTransport();
+  @State private uartLinkMode: boolean = false;
+  private boardLinkRevision: number = 0;
   private studyBridge: StudyBridgeService = new StudyBridgeService();
   private bridgePageActive: boolean = false;
   private bridgeUiGeneration: number = 0;
@@ -123,6 +126,22 @@ struct ServerPage {
           ? `${state.sensor.temp.toFixed(1)} ℃ · ${state.sensor.humi.toFixed(1)} %RH · ${Math.round(state.sensor.light)} Lux`
           : '等待有效环境数据';
     });
+  }
+
+  onPageShow(): void { this.applyBoardLinkSettings(); }
+
+  private async applyBoardLinkSettings(): Promise<void> {
+    const config: BoardLinkConfig = BoardLinkSettings.get('server');
+    if (config.revision === this.boardLinkRevision) { return; }
+    this.boardLinkRevision = config.revision;
+    await this.tcpTransport.stopServer();
+    if (!this.bridgePageActive || BoardLinkSettings.get('server').revision !== config.revision) { return; }
+    this.uartLinkMode = config.mode === 'uart'; this.pairCode = config.pairCode;
+    this.pairedDeviceId = ''; this.connectedClientCount = 0;
+    this.connectionState = ConnectionState.WAITING; this.currentFocusState = FocusState.IDLE; this.lastStudyStateTime = 0;
+    this.lanProbeText = config.enabled ? '准备等待配对' : '连接已断开';
+    BoardLinkSettings.setStatus('server', this.lanProbeText);
+    if (config.enabled) { await this.startLanProbe(); }
   }
 
   private bridgeForestInput(): StudyForestInput {
@@ -1074,6 +1093,7 @@ struct ServerPage {
     this.connectionState = accepted ? ConnectionState.CONNECTED : ConnectionState.WAITING;
     this.connectedClientCount = accepted ? 1 : 0;
     this.pairedDeviceId = accepted ? message.deviceId : '';
+    BoardLinkSettings.setStatus('server', accepted ? 'A/B 配对成功' : '配对码不匹配');
   }
 
   private async startLanProbe(): Promise<void> {
@@ -1081,7 +1101,7 @@ struct ServerPage {
     const endpoint: LanEndpoint = LanProbeService.createEndpoint('0.0.0.0', this.listenPortText, this.pairCode);
     const probeResult: LanProbeResult = LanProbeService.validateServerEndpoint(endpoint);
     this.lanProbeText = probeResult.message;
-    if (!probeResult.ready) {
+    if (!probeResult.ready && !this.uartLinkMode) {
       this.connectionState = ConnectionState.DISCONNECTED;
       return;
     }
@@ -1514,6 +1534,7 @@ struct ServerPage {
             .alignItems(VerticalAlign.Center)
 
             TextInput({ text: this.listenPortText, placeholder: 'B 板配对端口（默认 9090）' })
+              .enabled(!this.uartLinkMode)
               .height(40)
               .borderRadius(8)
               .backgroundColor('#FFFFFF')
@@ -1521,7 +1542,10 @@ struct ServerPage {
               .padding({ left: 12 })
               .onChange((value: string) => { this.listenPortText = value; })
 
-            Button('📡 开启 A/B 配对')
+            Button('串口 / 星闪连接设置').width('100%').height(38).enabled(!this.isSessionRunning)
+              .onClick(() => { router.pushUrl({ url: 'pages/ServerSerialPage', params: { pairCode: this.pairCode } }).catch(() => {}); })
+            Text(this.uartLinkMode ? '当前连接方式：串口 / 星闪' : '当前连接方式：Wi-Fi').fontSize(12).fontColor('#526573')
+            Button(this.uartLinkMode ? '重新打开串口等待配对' : '📡 开启 A/B 配对')
               .height(40)
               .width('100%')
               .fontColor('#FFFFFF')

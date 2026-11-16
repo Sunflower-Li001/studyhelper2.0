@@ -14,7 +14,8 @@ import { LanProbeService } from '../service/LanProbeService';
 import { LanEndpoint } from '../model/LanEndpoint';
 import { LanProbeResult } from '../model/LanProbeResult';
 import { MessageType } from '../model/MessageType';
-import { TcpLanTransport } from '../sync/TcpLanTransport';
+import { BoardTransport } from '../sync/BoardTransport';
+import { BoardLinkSettings, BoardLinkConfig } from '../sync/BoardLinkSettings';
 import { CameraDetectionResult, CameraPreviewService } from '../service/CameraPreviewService';
 import { ClientAiService } from '../service/ClientAiService';
 import { ChatMessage } from '../service/DeepSeekService';
@@ -88,7 +89,9 @@ struct ClientPage {
   private prepareTimerId: number = -1;
   private focusDetector: FocusDetectService = new FocusDetectService();
   private reminderService: AttentionReminderService = new AttentionReminderService();
-  private tcpTransport: TcpLanTransport = new TcpLanTransport();
+  private tcpTransport: BoardTransport = new BoardTransport();
+  @State private uartLinkMode: boolean = false;
+  private boardLinkRevision: number = 0;
   private cameraPreviewService: CameraPreviewService = new CameraPreviewService();
   private voiceService: VoiceInputService = new VoiceInputService();
   private xComponentController: XComponentController = new XComponentController();
@@ -114,6 +117,21 @@ struct ClientPage {
 
   onPageShow(): void {
     this.startVoiceHealthChecks();
+    this.applyBoardLinkSettings();
+  }
+
+  private async applyBoardLinkSettings(): Promise<void> {
+    const config: BoardLinkConfig = BoardLinkSettings.get('client');
+    if (config.revision === this.boardLinkRevision) { return; }
+    this.boardLinkRevision = config.revision;
+    this.connectionWanted = false; this.clearConnectionTimers();
+    await this.tcpTransport.stopClient();
+    if (!this.pageActive || BoardLinkSettings.get('client').revision !== config.revision) { return; }
+    this.uartLinkMode = config.mode === 'uart'; this.pairCode = config.pairCode;
+    this.connectionState = ConnectionState.DISCONNECTED; this.reconnectAttempts = 0;
+    this.lanProbeText = config.enabled ? '准备连接' : '连接已断开';
+    BoardLinkSettings.setStatus('client', this.lanProbeText);
+    if (config.enabled) { await this.connectServer(); }
   }
 
   onPageHide(): void {
@@ -406,7 +424,7 @@ struct ClientPage {
     const endpoint: LanEndpoint = LanProbeService.createEndpoint(this.serverAddress, this.serverPortText, code);
     const result: LanProbeResult = LanProbeService.validateClientEndpoint(endpoint);
     this.lanProbeText = '✅ 已就绪';
-    if (!result.ready) { this.connectionState = ConnectionState.DISCONNECTED; this.lanProbeText = '请检查IP、端口和四位配对码'; return; }
+    if ((!this.uartLinkMode && !result.ready) || !/^\d{4}$/.test(code)) { this.connectionState = ConnectionState.DISCONNECTED; this.lanProbeText = '请检查IP、端口和四位配对码'; return; }
     this.connectionWanted = true;
     this.connectionBusy = true;
     this.connectionState = this.reconnectAttempts > 0 ? ConnectionState.RECONNECTING : ConnectionState.CONNECTING;
@@ -415,7 +433,7 @@ struct ClientPage {
         (text: string, connected?: boolean) => { this.handleTransportStatus(text, connected); });
       if (!this.pageActive) { this.tcpTransport.stopClient(); return; }
       this.lanProbeText = '正在校验配对码';
-      const sent: boolean = await this.tcpTransport.sendFromClient(MessageCodec.encodeRegister('client-demo', this.serverAddress, code));
+      const sent: boolean = await this.tcpTransport.sendFromClient(MessageCodec.encodeRegister('client-demo', this.uartLinkMode ? 'uart' : this.serverAddress, code));
       if (!sent) { throw new Error('register not sent'); }
       this.syncSentCount += 1;
       if (this.connectionWanted && this.connectionState !== ConnectionState.CONNECTED) {
@@ -551,6 +569,7 @@ struct ClientPage {
       this.clearConnectionTimers();
       this.connectionState = ack !== null && ack.payload.accepted ? ConnectionState.CONNECTED : ConnectionState.DISCONNECTED;
       this.lanProbeText = this.connectionState === ConnectionState.CONNECTED ? '✅ 连接成功' : '⚠️ 连接失败';
+      BoardLinkSettings.setStatus('client', this.lanProbeText);
       if (this.connectionState === ConnectionState.CONNECTED) {
         this.reconnectAttempts = 0;
         if (this.currentSessionId.length > 0) {
@@ -1022,15 +1041,19 @@ struct ClientPage {
             Column({ space: 10 }) {
               Text('连接 B 板 · 森林核心')
                 .fontSize(14).fontWeight(FontWeight.Medium).fontColor('#FFFFFF')
-              Text('两块板接入同一 Wi-Fi。在 B 板开启 A/B 配对后，依次填写其 IP、端口和配对码。')
+              Button('串口 / 星闪连接设置').width('100%').height(38).enabled(!this.isRunning)
+                .onClick(() => { router.pushUrl({ url: 'pages/ClientSerialPage', params: { pairCode: this.pairCode } }).catch(() => {}); })
+              Text(this.uartLinkMode ? '当前使用串口 / 星闪同步。设备路径和波特率在独立连接页面设置。' : '两块板接入同一 Wi-Fi。在 B 板开启 A/B 配对后，依次填写其 IP、端口和配对码。')
                 .fontSize(12).fontColor('rgba(255,255,255,0.65)').lineHeight(18).width('100%')
 
               TextInput({ text: this.serverAddress, placeholder: 'B 板局域网 IP' })
+                .enabled(!this.uartLinkMode)
                 .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
                 .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
                 .onChange((v: string) => { this.serverAddress = v; })
 
               TextInput({ text: this.serverPortText, placeholder: 'B 板端口（默认 9090）' })
+                .enabled(!this.uartLinkMode)
                 .height(40).borderRadius(8).backgroundColor('rgba(255,255,255,0.14)')
                 .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
                 .onChange((v: string) => { this.serverPortText = v; })
@@ -1040,7 +1063,7 @@ struct ClientPage {
                 .placeholderColor('rgba(255,255,255,0.4)').fontColor('#FFFFFF').padding({ left: 12 })
                 .onChange((v: string) => { this.pairCode = v; })
 
-              Button('🔗 连接 B 板')
+              Button(this.uartLinkMode ? '重新连接串口' : '🔗 连接 B 板')
                 .width('100%').height(42).borderRadius(10)
                 .backgroundColor('rgba(134,239,172,0.2)').fontColor('#86EFAC').fontSize(14).fontWeight(FontWeight.Medium)
                 .onClick(() => { this.reconnectAttempts = 0; this.connectServer(); })

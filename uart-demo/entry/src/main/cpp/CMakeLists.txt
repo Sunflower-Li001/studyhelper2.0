@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(uart_demo LANGUAGES CXX)
+add_library(entry SHARED uart_core.cpp uart_napi.cpp)
+target_compile_features(entry PRIVATE cxx_std_17)
+target_compile_options(entry PRIVATE -Wall -Wextra)
+target_link_libraries(entry PRIVATE libace_napi.z.so)

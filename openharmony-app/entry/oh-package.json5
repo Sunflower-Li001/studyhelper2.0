@@ -6,6 +6,7 @@
   "author": "",
   "license": "",
   "dependencies": {
-    "libstudy_yolo.so": "file:./src/main/cpp/types/libstudy_yolo"
+    "libstudy_yolo.so": "file:./src/main/cpp/types/libstudy_yolo",
+    "libstudy_uart.so": "file:./src/main/cpp/types/libstudy_uart"
   }
 }
