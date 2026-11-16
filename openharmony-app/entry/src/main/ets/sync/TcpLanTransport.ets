@@ -165,6 +165,10 @@ export class TcpLanTransport {
   }
 
   private consumeFrames(pending: Uint8Array, data: ArrayBuffer, callback: TcpMessageCallback | null): Uint8Array {
+    return TcpLanTransport.consumeLineFrames(pending, data, callback);
+  }
+
+  static consumeLineFrames(pending: Uint8Array, data: ArrayBuffer, callback: TcpMessageCallback | null): Uint8Array {
     const incoming: Uint8Array = new Uint8Array(data);
     if (pending.length + incoming.length > 262144) { return new Uint8Array(0); }
     const merged: Uint8Array = new Uint8Array(pending.length + incoming.length);

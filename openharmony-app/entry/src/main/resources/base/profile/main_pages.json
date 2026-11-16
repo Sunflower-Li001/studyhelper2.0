@@ -2,6 +2,8 @@
   "src": [
     "pages/Index",
     "pages/ClientPage",
-    "pages/ServerPage"
+    "pages/ServerPage",
+    "pages/ClientSerialPage",
+    "pages/ServerSerialPage"
   ]
 }

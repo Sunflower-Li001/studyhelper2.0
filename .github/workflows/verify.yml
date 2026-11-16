@@ -7,6 +7,7 @@ on:
       - 'web-vr/**'
       - 'ai/**'
       - 'scripts/**'
+      - 'uart-demo/**'
       - '.github/workflows/**'
   pull_request:
   workflow_dispatch:
@@ -34,6 +35,10 @@ jobs:
         run: python -m pip install -r ai/requirements.txt
       - name: Verify native memory safety and async Node-API integration
         run: python ai/run_native_checks.py
+      - name: Verify standalone UART demo with a pseudo-terminal
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer uart-demo/entry/src/main/cpp/uart_core.cpp uart-demo/tests/uart_core_test.cpp -o /tmp/studyhelper-uart-check
+          /tmp/studyhelper-uart-check
       - name: Install web dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: web-vr

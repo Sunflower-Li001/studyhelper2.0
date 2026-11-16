@@ -16,6 +16,10 @@ const http = {RequestMethod: {POST: 'POST', GET: 'GET'}, HttpDataType:{STRING:0,
   destroy: () => { destroyed++; }
 })};
 const localNative = {initialize:async()=>'{"initialized":true}',infer:async()=>'{"backend":"rknn","elapsedMs":1,"detections":[]}',release:async()=>'{"released":true}',status:()=>'{"initialized":false}'};
+const uartMock = {opened:false, received:[], written:[], limit:4096,
+  openUart(){this.opened=true;return true;},closeUart(){this.opened=false;},
+  readData(){if(!this.opened)throw Error('UART closed');return this.received.shift()??new Uint8Array();},
+  writeData(bytes){if(!this.opened)throw Error('UART closed');const n=Math.min(bytes.length,this.limit);this.written.push(...bytes.slice(0,n));return n;}};
 const imageKit = {image: {ComponentType: {JPEG: 1}, PixelMapFormat:{RGBA_8888:3}, createImageSource: () => ({
   createPixelMap: async () => ({getImageInfo:async()=>({size:{width:1,height:1}}),getBytesNumberPerRow:()=>4,getPixelBytesNumber: () => 4, readPixelsToBuffer: async () => {}, release: async () => {}}),
   release: async () => {}
@@ -50,6 +54,7 @@ require.extensions['.ets'] = (module, filename) => {
     if (target === '@kit.BasicServicesKit') return sdk;
     if (target === '@ohos.net.http') return http;
     if (target === 'libstudy_yolo.so') return localNative;
+    if (target === 'libstudy_uart.so') return uartMock;
     if (target === './LocalAiConfig') return {DEEPSEEK_API_KEY: 'test-key-not-a-real-secret'};
     if (target === './LocalBridgeConfig') return {BRIDGE_ENABLED:true,BRIDGE_URL:'http://bridge-test.invalid',BRIDGE_ROOM:'studio-01',BRIDGE_TOKEN:'mock-bridge-token-for-tests',CLOUD_API_TOKEN:''};
     if (target === '@kit.ImageKit') return imageKit;
@@ -61,7 +66,7 @@ require.extensions['.ets'] = (module, filename) => {
     if (target === '@kit.PerformanceAnalysisKit') return {hilog:{warn(){},info(){},error(){}}};
     if (target === '@ohos.buffer') return Buffer;
     if (target === './LocalDeploymentConfig') return {CLOUD_HOST:'http://local-test.invalid'};
-    if (target === '@ohos.util') return {Base64Helper: class {
+    if (target === '@ohos.util') return {TextEncoder:class {encodeInto(s){return new TextEncoder().encode(s);}},Base64Helper: class {
       encodeToStringSync(a) {return Buffer.from(a).toString('base64');}
       decodeSync(a) {return new Uint8Array(Buffer.from(a,'base64'));}
     }};
@@ -633,6 +638,77 @@ function pageMethod(file, name, globals = {}) {
     assert(!summary.call(state).includes('stale-learning-label'));state.isRestMode=false;state.isSessionFinished=true;
     assert(!summary.call(state).includes('stale-learning-label'));state.isSessionFinished=false;state.isTaskReceived=false;
     assert(!summary.call(state).includes('stale-learning-label'));
+  });
+  await test('Serial connection settings validate ports and keep A/B role configurations independent', () => {
+    const {BoardLinkSettings:B}=load('BoardLinkSettings','sync');
+    B.save('client','uart','/dev/ttyS3',115200,'1234',true);
+    assert.equal(B.get('server').mode,'tcp');assert.equal(B.get('client').pairCode,'1234');
+    const copy=B.get('client');copy.device='changed';assert.equal(B.get('client').device,'/dev/ttyS3');
+    for(const [device,baud,pin] of [['/etc/passwd',115200,'1234'],['/dev/ttyS3',12345,'1234'],['/dev/ttyS3',115200,'123']]){
+      assert.throws(()=>B.save('client','uart',device,baud,pin,true));
+    }
+    B.save('client','tcp','',115200,'4286',false);
+  });
+  await test('Serial bytes reach the existing pairing decoder only after a complete UTF-8 frame', async () => {
+    const {SerialMessageTransport:Serial}=load('SerialMessageTransport','sync');
+    const {BoardLinkSettings:B}=load('BoardLinkSettings','sync');
+    const {ConnectionState:C}=load('ConnectionState','model'),{MessageType:MT}=load('MessageType','model');
+    const receive=pageMethod('ClientPage','receiveSocketPacket',{MessageCodec:M,MessageType:MT,ConnectionState:C,FocusState:F,BoardLinkSettings:B});
+    const state={pageActive:true,pairCode:'4286',currentSessionId:'',connectionState:C.CONNECTING,
+      clearConnectionTimers(){},getPacketType(text){return JSON.parse(text).type;},flushOutboundQueue(){this.flushed=true;}};
+    const originalInterval=global.setInterval,originalClear=global.clearInterval;let poll;
+    global.setInterval=fn=>{poll=fn;return 1;};global.clearInterval=()=>{};
+    const serial=new Serial();uartMock.received=[];uartMock.written=[];uartMock.limit=7;
+    try {
+      serial.open({device:'/dev/ttyS3',baud:115200},text=>receive.call(state,text),()=>{});
+      assert.equal(state.connectionState,C.CONNECTING);
+      const message=M.encodeRegister('client-demo','uart','4286');assert(await serial.send(message));
+      assert.equal(Buffer.from(uartMock.written).toString('utf8'),message+'\n');assert(M.decodeRegister(message));
+      const ack=Buffer.from(M.encodeRegisterAck('server-demo',true,'4286','串口配对成功')+'\n');
+      for(let i=0;i<ack.length-1;i++){uartMock.received.push(ack.subarray(i,i+1));poll();}
+      assert.equal(state.connectionState,C.CONNECTING);
+      uartMock.received.push(ack.subarray(ack.length-1));poll();
+      assert.equal(state.connectionState,C.CONNECTED);assert(state.flushed);
+      assert.equal(B.status('client'),'✅ 连接成功');
+    }finally{serial.close();uartMock.limit=4096;global.setInterval=originalInterval;global.clearInterval=originalClear;}
+  });
+  await test('Closing or replacing a serial connection cancels pending writes from the previous session', async () => {
+    const {SerialMessageTransport:Serial}=load('SerialMessageTransport','sync');
+    const originalInterval=global.setInterval,originalClear=global.clearInterval;
+    global.setInterval=()=>1;global.clearInterval=()=>{};
+    const serial=new Serial();uartMock.limit=1;uartMock.written=[];
+    try{
+      serial.open({device:'/dev/ttyS3',baud:115200},()=>{},()=>{});
+      const old=serial.send('old message');await flush();serial.close();
+      serial.open({device:'/dev/ttyS4',baud:115200},()=>{},()=>{});uartMock.written=[];
+      assert.equal(await old,false);assert.deepEqual(uartMock.written,[]);
+      uartMock.limit=4096;assert(await serial.send('new'));assert.equal(Buffer.from(uartMock.written).toString(),'new\n');
+      assert.equal(await serial.send('bad\nframe'),false);
+    }finally{serial.close();uartMock.limit=4096;global.setInterval=originalInterval;global.clearInterval=originalClear;}
+  });
+  await test('Board adapter selects UART and preserves an actionable open failure without claiming a peer connection', async () => {
+    const {BoardTransport:Board}=load('BoardTransport','sync'),{BoardLinkSettings:B}=load('BoardLinkSettings','sync');
+    const original=uartMock.openUart;
+    B.save('server','uart','/dev/ttyS4',115200,'4286',true);const board=new Board();const statuses=[];
+    try{
+      await board.listenServer(9090,()=>{},(text,connected)=>statuses.push({text,connected}));
+      assert.equal(statuses[0].connected,undefined);assert(statuses[0].text.includes('等待对端'));
+      await board.stopServer();uartMock.openUart=()=>{throw Error('Permission denied');};
+      await assert.rejects(board.listenServer(9090,()=>{},()=>{}));assert(B.status('server').includes('Permission denied'));
+    }finally{await board.stopServer();uartMock.openUart=original;B.save('server','tcp','',115200,'4286',false);}
+  });
+  await test('UART connection does not depend on Wi-Fi IP or TCP port validation on either page', async () => {
+    const {LanProbeService:LP}=load('LanProbeService'),{PairingService:PS}=load('PairingService');
+    const {ConnectionState:C}=load('ConnectionState','model');
+    const start=pageMethod('ServerPage','startLanProbe',{LanProbeService:LP,ConnectionState:C});let listens=0;
+    const server={uartLinkMode:true,listenPortText:'bad-port',pairCode:'4286',refreshServerIpAddress(){},
+      tcpTransport:{listenServer:async()=>{listens++;}},receiveSocketPacket(){}};
+    await start.call(server);assert.equal(listens,1);server.uartLinkMode=false;await start.call(server);assert.equal(listens,1);
+    const connect=pageMethod('ClientPage','connectServer',{LanProbeService:LP,PairingService:PS,ConnectionState:C,MessageCodec:M});let connections=0;
+    const client={uartLinkMode:true,connectionBusy:false,pageActive:true,serverAddress:'YOUR_LAN_SERVER_IP',serverPortText:'bad-port',
+      pairCode:'4286',reconnectAttempts:0,syncSentCount:0,clearConnectionTimers(){},scheduleReconnect(){throw Error('Unexpected retry');},
+      tcpTransport:{connectClient:async()=>{connections++;},sendFromClient:async message=>{assert.equal(M.decodeRegister(message).payload.clientAddress,'uart');client.connectionState=C.CONNECTED;return true;}}};
+    await connect.call(client);assert.equal(connections,1);client.uartLinkMode=false;await connect.call(client);assert.equal(connections,1);
   });
   const liveFixturePath=path.join(root,'tests/fixtures/deepseek_responses.json');
   if (fs.existsSync(liveFixturePath)) await test('Authorized live responses pass the app parser without treating an empty camera as learning', () => {
