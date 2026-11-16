@@ -5,7 +5,7 @@ import { BusinessError, systemDateTime } from '@kit.BasicServicesKit';
 @Entry
 @Component
 struct UartDemo {
-  @State private devicePath: string = '';
+  @State private devicePath: string = '/dev/ttyS3';
   @State private baudText: string = '115200';
   @State private sendText: string = 'HELLO';
   @State private opened: boolean = false;
