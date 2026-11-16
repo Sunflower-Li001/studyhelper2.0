@@ -8,8 +8,8 @@ export interface BoardLinkConfig {
 }
 
 export class BoardLinkSettings {
-  private static client: BoardLinkConfig = { mode: 'tcp', device: '', baud: 115200, pairCode: '4286', enabled: false, revision: 0 };
-  private static server: BoardLinkConfig = { mode: 'tcp', device: '', baud: 115200, pairCode: '4286', enabled: false, revision: 0 };
+  private static client: BoardLinkConfig = { mode: 'tcp', device: '/dev/ttyS3', baud: 115200, pairCode: '4286', enabled: false, revision: 0 };
+  private static server: BoardLinkConfig = { mode: 'tcp', device: '/dev/ttyS3', baud: 115200, pairCode: '4286', enabled: false, revision: 0 };
   private static clientStatus: string = '尚未打开串口';
   private static serverStatus: string = '尚未打开串口';
   static get(role: string): BoardLinkConfig {

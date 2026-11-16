@@ -4,7 +4,7 @@
 
 `鸿蒙 A UART → 星闪模块 A → SLE 无线 → 星闪模块 B → 鸿蒙 B UART`
 
-另参考了用户提供的 `openh.zip` 中 `uart_napi.cpp/.h`、`UartService.ets` 和 `UartDemo.ets` 四个串口文件，未参考其其他业务。该参考使用 `/dev/ttyS3`、115200、8N1；本项目把实际路径和波特率留给设备设置页填写，避免把示例值当成当前实物配置。参考文件已单独保存在本机备份目录。
+另参考了用户提供的 `openh.zip` 中 `uart_napi.cpp/.h`、`UartService.ets` 和 `UartDemo.ets` 四个串口文件，未参考其其他业务。用户已确认两板接 UART3，因此串口连接页默认 `/dev/ttyS3`、115200、8N1，参数仍可手动修改。参考文件已单独保存在本机备份目录。
 
 ## 两端操作
 
