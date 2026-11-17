@@ -1,10 +1,11 @@
 import { DetectionSignal } from '../model/DetectionSignal';
 import { FocusState } from '../model/FocusState';
+import { systemDateTime } from '@kit.BasicServicesKit';
 
 /**
  * 专注状态平滑器（第三层）。
  *
- * 输入为经过验证的视觉行为证据。IDLE 表示待确认，不作为异常或专注计分。
+ * 输入为经过验证的视觉行为证据。观察缓冲只维持显示，两端据 observing 标志暂停计分。
  */
 export class FocusDetectService {
   private noFaceSeconds: number = 0;
@@ -13,6 +14,8 @@ export class FocusDetectService {
   private idleSeconds: number = 0;
   private stableState: string = FocusState.IDLE;
   private lastEvidenceId: number = 0;
+  private observationStartedAt: number = 0;
+  private readonly OBSERVATION_BUFFER_MS: number = 10000;
 
   reset(): void {
     this.noFaceSeconds = 0;
@@ -21,14 +24,33 @@ export class FocusDetectService {
     this.idleSeconds = 0;
     this.stableState = FocusState.IDLE;
     this.lastEvidenceId = 0;
+    this.observationStartedAt = 0;
   }
 
+  isObserving(): boolean { return this.observationStartedAt > 0 && this.stableState === FocusState.FOCUSED; }
+
   nextState(signal: string, evidenceId: number = 0): string {
+    if (signal === DetectionSignal.UNKNOWN && evidenceId > 0 && this.stableState === FocusState.FOCUSED) {
+      const now: number = systemDateTime.getTime();
+      if (this.observationStartedAt === 0) {
+        this.observationStartedAt = now;
+        console.info('[FocusState] observation buffer started');
+      }
+      const age: number = now - this.observationStartedAt;
+      if (age >= 0 && age < this.OBSERVATION_BUFFER_MS) {
+        this.noFaceSeconds = 0; this.distractedSeconds = 0; this.normalSeconds = 0; this.idleSeconds = 0;
+        this.lastEvidenceId = evidenceId;
+        return this.stableState;
+      }
+      console.info('[FocusState] observation buffer expired');
+    }
     if (signal !== DetectionSignal.NORMAL && signal !== DetectionSignal.NO_FACE
       && signal !== DetectionSignal.DISTRACTED && signal !== DetectionSignal.IDLE) {
       this.reset();
       return this.stableState;
     }
+    if (this.observationStartedAt > 0) { console.info('[FocusState] observation buffer ended on fresh evidence'); }
+    this.observationStartedAt = 0;
     // 同一张图片的缓存结果不能反复累计为多个独立证据。
     if (evidenceId > 0 && evidenceId === this.lastEvidenceId) {
       return this.stableState;

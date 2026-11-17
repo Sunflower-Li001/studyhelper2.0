@@ -10,6 +10,8 @@
 
 A/B 原生页面与首页已恢复原版布局，B 端以最小界面改动接入云联智控；原有通信、状态和相机修复保留。操作与验证范围见 [双端界面说明](../docs/BOARD_UI.md)。
 
+2026-11-17 已实测联网后的书写识别；短暂抬头、停笔增加最多 10 秒观察缓冲，两端通过 `observing` 标志暂停缓冲期间的成长和健康计分。A/B 均需更新；具体规则和实物验证边界见上述双端界面说明。
+
 ## 目录
 
 ```text
@@ -28,8 +30,8 @@ requirements.txt                  Python 服务依赖
 
 ## 环境要求
 
-- DevEco Studio：安装能够使用 HarmonyOS SDK API 17 的版本。项目目标 SDK 为 `5.0.5(17)`，兼容 SDK 为 `5.0.0(12)`。
-- HarmonyOS / OpenHarmony SDK：在 DevEco Studio 中安装与上述 API 版本匹配的 SDK；Hvigor 与 `@ohos/hvigor-ohos-plugin` 由该开发环境提供。
+- DevEco Studio：安装能够使用 OpenHarmony SDK API 12 的版本。当前工程编译、目标及最低兼容 API 均为 12。
+- OpenHarmony SDK：安装匹配的 SDK；Hvigor 与 `@ohos/hvigor-ohos-plugin` 由开发环境提供。当前两块 SC3568HA 的应用系统为 32 位 ARM，HAP 必须包含 `armeabi-v7a`，不能只打包 arm64。
 - ohpm：使用 DevEco Studio 配套的 ohpm。根目录 `oh-package.json5` 与 `oh-package-lock.json5` 已锁定 `@ohos/hypium` 和 `@ohos/hamock`。
 - Node.js：22.12 或更高版本；自动检查使用 Node 24。
 - Python：3.12 或更高版本。Python 服务依赖见 `requirements.txt`。

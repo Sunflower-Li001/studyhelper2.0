@@ -135,7 +135,7 @@ export class MessageCodec {
   }
 
   static encodeStudyState(deviceId: string, sessionId: string, sequence: number, focusState: string,
-    remainSeconds: number, faceVisible: boolean): string {
+    remainSeconds: number, faceVisible: boolean, observing: boolean = false): string {
     const message: StudyStateMessage = {
       type: MessageType.STUDY_STATE,
       deviceId: deviceId,
@@ -145,7 +145,8 @@ export class MessageCodec {
         sequence: sequence,
         focusState: focusState,
         remainSeconds: remainSeconds,
-        faceVisible: faceVisible
+        faceVisible: faceVisible,
+        observing: observing
       }
     };
     return JSON.stringify(message);
@@ -244,7 +245,9 @@ export class MessageCodec {
         const validState: boolean = state === FocusState.FOCUSED || state === FocusState.DISTRACTED || state === FocusState.AWAY
           || state === FocusState.IDLE || state === FocusState.PAUSED || state === FocusState.FINISHED || state === FocusState.RESTING;
         return validState && typeof p['sequence'] === 'number' && Number.isSafeInteger(p['sequence'] as number)
-          && (p['sequence'] as number) > 0 && MessageCodec.isSeconds(p['remainSeconds']) && typeof p['faceVisible'] === 'boolean' ? parsed : null;
+          && (p['sequence'] as number) > 0 && MessageCodec.isSeconds(p['remainSeconds']) && typeof p['faceVisible'] === 'boolean'
+          && (p['observing'] === undefined || typeof p['observing'] === 'boolean')
+          && (p['observing'] !== true || state === FocusState.FOCUSED) ? parsed : null;
       }
       if (type === MessageType.SESSION_PAUSE || type === MessageType.SESSION_RESUME) {
         const action: Object = p['action'];

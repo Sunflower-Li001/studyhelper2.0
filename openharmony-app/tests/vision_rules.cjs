@@ -130,9 +130,43 @@ function pageMethod(file, name, globals = {}) {
     assert.equal(P.parse(observation({signal:'away', person_count:0, evidence:'unclear'}), 123).signal, D.UNKNOWN);
     assert.equal(P.parse(observation({signal:'distracted', evidence:'phone_use'}), 123).signal, D.DISTRACTED);
   });
-  await test('Unknown immediately clears a previous confirmed state', () => {
+  await test('Missing evidence or unsupported signals immediately clear a confirmed state', () => {
     const s = new S(); assert.equal(s.nextState(D.NORMAL), F.FOCUSED);
     assert.equal(s.nextState(D.UNKNOWN), F.IDLE); assert.equal(s.nextState('unexpected'), F.IDLE);
+  });
+  await test('Brief ambiguous frames keep the learning display for at most ten seconds', () => {
+    const saved=clock;const s=new S();
+    try{
+      s.nextState(D.NORMAL,1);assert.equal(s.isObserving(),false);
+      assert.equal(s.nextState(D.UNKNOWN,2),F.FOCUSED);assert.equal(s.isObserving(),true);
+      clock+=6000;assert.equal(s.nextState(D.UNKNOWN,3),F.FOCUSED);
+      clock+=3999;assert.equal(s.nextState(D.UNKNOWN,3),F.FOCUSED);
+      clock+=1;assert.equal(s.nextState(D.UNKNOWN,3),F.IDLE);assert.equal(s.isObserving(),false);
+      clock+=1;assert.equal(s.nextState(D.UNKNOWN,4),F.IDLE);
+    }finally{clock=saved;}
+  });
+  await test('Reading recovery and clear absence end the observation buffer', () => {
+    const s=new S();s.nextState(D.NORMAL,1);s.nextState(D.UNKNOWN,2);
+    assert.equal(s.nextState(D.NORMAL,3),F.FOCUSED);assert.equal(s.isObserving(),false);
+    s.nextState(D.UNKNOWN,4);s.nextState(D.NO_FACE,5);assert.equal(s.isObserving(),false);
+    assert.equal(s.nextState(D.NO_FACE,6),F.AWAY);
+    s.reset();assert.equal(s.isObserving(),false);assert.equal(s.nextState(D.UNKNOWN,7),F.IDLE);
+  });
+  await test('Observation flags preserve old messages and reject ambiguous payload types', () => {
+    const text=M.encodeStudyState('client','session',1,F.FOCUSED,60,false,true);
+    assert.equal(M.decodeStudyState(text).payload.observing,true);
+    const legacy=JSON.parse(text);delete legacy.payload.observing;assert(M.decodeStudyState(JSON.stringify(legacy)));
+    for(const bad of ['true',1,null]){legacy.payload.observing=bad;assert.equal(M.decodeStudyState(JSON.stringify(legacy)),null);}
+    legacy.payload.observing=true;legacy.payload.focusState=F.AWAY;assert.equal(M.decodeStudyState(JSON.stringify(legacy)),null);
+  });
+  await test('Observation display neither awards growth nor deducts health, and timeout restores unknown accounting', () => {
+    let tick;const start=pageMethod('ServerPage','startSessionTimer',{FocusState:F,systemDateTime:sdk.systemDateTime,setInterval:fn=>{tick=fn;return 1;},clearInterval(){}});
+    const state={sessionTimerId:-1,lastStudyStateTime:clock,currentFocusState:F.FOCUSED,observationBuffer:true,remainSeconds:10,
+      applied:[],applyState(value){this.applied.push(value);},finishSession(){}};
+    start.call(state);tick();assert.deepEqual(state.applied,[]);assert.equal(state.remainSeconds,9);
+    state.observationBuffer=false;tick();assert.deepEqual(state.applied,[F.FOCUSED]);
+    state.observationBuffer=true;state.lastStudyStateTime=clock-5001;tick();
+    assert.equal(state.observationBuffer,false);assert.equal(state.applied.at(-1),F.IDLE);
   });
   await test('Cached verdict is not counted as independent observations', () => {
     const s = new S(); s.nextState(D.NORMAL, 1);

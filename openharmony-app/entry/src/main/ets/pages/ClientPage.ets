@@ -149,7 +149,7 @@ struct ClientPage {
 
   private getFocusText(): string {
     switch (this.focusState) {
-      case FocusState.FOCUSED: return '学习中';
+      case FocusState.FOCUSED: return this.focusDetector.isObserving() ? '学习中（观察缓冲）' : '学习中';
       case FocusState.DISTRACTED: return '疑似偏离';
       case FocusState.AWAY: return '暂时离席';
       case FocusState.IDLE: return '待确认';
@@ -164,6 +164,7 @@ struct ClientPage {
     if (this.lastAiSignal === DetectionSignal.NORMAL) { return '学习行为线索'; }
     if (this.lastAiSignal === DetectionSignal.DISTRACTED) { return '疑似偏离'; }
     if (this.lastAiSignal === DetectionSignal.NO_FACE) { return '疑似离席'; }
+    if (this.focusDetector.isObserving()) { return '观察缓冲'; }
     return '待确认';
   }
 
@@ -357,7 +358,8 @@ struct ClientPage {
     const faceVisible: boolean = this.isCameraActive
       ? this.cameraPreviewService.getLastFaceVisible()
       : false;
-    this.enqueueSyncMessage(MessageCodec.encodeStudyState('client-demo', this.currentSessionId, this.messageSequence, this.focusState, this.remainSeconds, faceVisible));
+    this.enqueueSyncMessage(MessageCodec.encodeStudyState('client-demo', this.currentSessionId, this.messageSequence,
+        this.focusState, this.remainSeconds, faceVisible, this.focusDetector.isObserving()));
   }
 
   private enqueueSyncMessage(messageText: string): void {
@@ -460,8 +462,10 @@ struct ClientPage {
       this.lastAiSignal = DetectionSignal.UNKNOWN;
       this.lastAiConfidence = 0;
       this.lastAiReasoning = '等待有效画面，成长暂停';
+      this.focusDetector.reset();
     }
-    this.focusState = this.focusDetector.nextState(fresh ? this.detectionSignal : DetectionSignal.UNKNOWN, this.lastEvidenceId);
+    const evidenceId: number = this.lastAiConfidence > 0 ? this.lastEvidenceId : 0;
+    this.focusState = this.focusDetector.nextState(fresh ? this.detectionSignal : DetectionSignal.UNKNOWN, evidenceId);
     this.abnormalStableSeconds = this.focusState === FocusState.DISTRACTED || this.focusState === FocusState.AWAY ? this.abnormalStableSeconds + 1 : 0;
     const reminder: string = this.reminderService.nextReminder(this.focusState);
     if (reminder.length > 0) {

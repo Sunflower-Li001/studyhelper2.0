@@ -46,6 +46,7 @@ struct ServerPage {
   @State private isTaskReceived: boolean = false;
   @State private isSessionRunning: boolean = false;
   @State private currentFocusState: string = FocusState.IDLE;
+  @State private observationBuffer: boolean = false;
   @State private focusedSeconds: number = 0;
   @State private distractedSeconds: number = 0;
   @State private awaySeconds: number = 0;
@@ -276,7 +277,7 @@ struct ServerPage {
     if (this.isSessionFinished) { return '状态: 已完成'; }
     if (this.isTaskReceived && this.sessionPaused) { return '状态: 已暂停'; }
     if (this.currentFocusState === FocusState.FOCUSED) {
-      return '状态: 学习中';
+      return this.observationBuffer ? '状态: 学习中（观察缓冲）' : '状态: 学习中';
     }
     if (this.currentFocusState === FocusState.DISTRACTED) {
       return '状态: 疑似偏离';
@@ -1031,6 +1032,7 @@ struct ServerPage {
     }
     if (this.sessionPaused) { return; }
     this.currentFocusState = message.payload.focusState;
+    this.observationBuffer = message.payload.observing === true;
     this.remainSeconds = message.payload.remainSeconds;
     this.lastStudyStateTime = systemDateTime.getTime();
     if (!this.isSessionRunning && message.payload.remainSeconds > 0) {
@@ -1179,11 +1181,12 @@ struct ServerPage {
     this.sessionTimerId = setInterval(() => {
       if (this.lastStudyStateTime === 0 || systemDateTime.getTime() - this.lastStudyStateTime > 5000) {
         this.currentFocusState = FocusState.IDLE;
+        this.observationBuffer = false;
       }
       if (this.remainSeconds > 0) {
         this.remainSeconds -= 1;
       }
-      this.applyState(this.currentFocusState, 1);
+      if (!this.observationBuffer) { this.applyState(this.currentFocusState, 1); }
       if (this.remainSeconds <= 0) {
         this.finishSession();
       }
