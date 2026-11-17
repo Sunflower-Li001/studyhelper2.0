@@ -649,7 +649,7 @@ function pageMethod(file, name, globals = {}) {
     }
     B.save('client','tcp','',115200,'4286',false);
   });
-  await test('Serial bytes reach the existing pairing decoder only after a complete UTF-8 frame', async () => {
+  await test('Serial bytes reach the existing pairing decoder only after a complete JSON object', async () => {
     const {SerialMessageTransport:Serial}=load('SerialMessageTransport','sync');
     const {BoardLinkSettings:B}=load('BoardLinkSettings','sync');
     const {ConnectionState:C}=load('ConnectionState','model'),{MessageType:MT}=load('MessageType','model');
@@ -665,12 +665,52 @@ function pageMethod(file, name, globals = {}) {
       const message=M.encodeRegister('client-demo','uart','4286');assert(await serial.send(message));
       assert.equal(Buffer.from(uartMock.written).toString('utf8'),message+'\n');assert(M.decodeRegister(message));
       const ack=Buffer.from(M.encodeRegisterAck('server-demo',true,'4286','串口配对成功')+'\n');
-      for(let i=0;i<ack.length-1;i++){uartMock.received.push(ack.subarray(i,i+1));poll();}
+      for(let i=0;i<ack.length-2;i++){uartMock.received.push(ack.subarray(i,i+1));poll();}
       assert.equal(state.connectionState,C.CONNECTING);
-      uartMock.received.push(ack.subarray(ack.length-1));poll();
+      uartMock.received.push(ack.subarray(ack.length-2));poll();
       assert.equal(state.connectionState,C.CONNECTED);assert(state.flushed);
       assert.equal(B.status('client'),'✅ 连接成功');
     }finally{serial.close();uartMock.limit=4096;global.setInterval=originalInterval;global.clearInterval=originalClear;}
+  });
+  await test('Physical SLE capture decodes Unicode and pairing despite a replaced line terminator', () => {
+    const {SerialMessageTransport:Serial}=load('SerialMessageTransport','sync');
+    const fixture=JSON.parse(fs.readFileSync(path.join(root,'tests/fixtures/sle_uart_wire.json'),'utf8'));
+    const wire=Buffer.concat([Buffer.from('ack from sle server'.repeat(7)),Buffer.from(fixture.receivedHex,'hex')]);
+    for(const size of [1,7,16,29,wire.length]){
+      let pending=new Uint8Array();const messages=[];
+      for(let i=0;i<wire.length;i+=size){pending=Serial.consumeFrames(pending,Uint8Array.from(wire.subarray(i,i+size)).buffer,text=>messages.push(JSON.parse(text)));}
+      assert.deepEqual(messages,[fixture.expectedMessage]);assert.equal(pending.length,0);
+      assert.equal(M.decodeRegisterAck(JSON.stringify(messages[0])).payload.accepted,true);
+    }
+  });
+  await test('Fixed SLE acknowledgements alone never confirm application pairing', () => {
+    const {SerialMessageTransport:Serial}=load('SerialMessageTransport','sync');let count=0;
+    const pending=Serial.consumeFrames(new Uint8Array(),Uint8Array.from(Buffer.from('ack from sle server'.repeat(50))).buffer,()=>count++);
+    assert.equal(count,0);assert.equal(pending.length,0);
+  });
+  await test('Serial framing handles adjacent objects and escaped quotes and recovers after invalid JSON', () => {
+    const {SerialMessageTransport:Serial}=load('SerialMessageTransport','sync');
+    const first={type:'a',payload:{text:'引号"\\{}🌱',values:[{n:1}]}},second={type:'b',payload:{n:2}};
+    const wire=Buffer.from('noise{invalid}'+JSON.stringify(first)+'..'+JSON.stringify(second)+'{"unfinished":');
+    const received=[];const pending=Serial.consumeFrames(new Uint8Array(),Uint8Array.from(wire).buffer,text=>received.push(JSON.parse(text)));
+    assert.deepEqual(received,[first,second]);assert.equal(Buffer.from(pending).toString(),'{"unfinished":');
+    assert.equal(Serial.consumeFrames(new Uint8Array(65536),new ArrayBuffer(131072),()=>{}).length,0);
+  });
+  await test('Serial sending preserves Unicode through the SLE printable-byte filter and paces small chunks', async () => {
+    const {SerialMessageTransport:Serial}=load('SerialMessageTransport','sync');
+    const originalWrite=uartMock.writeData,originalTimeout=global.setTimeout,originalInterval=global.setInterval,originalClear=global.clearInterval;
+    const chunks=[],delays=[];global.setInterval=()=>1;global.clearInterval=()=>{};
+    global.setTimeout=(callback,ms)=>{delays.push(ms);return originalTimeout(callback,0);};
+    uartMock.writeData=bytes=>{chunks.push([...bytes]);return bytes.length;};const serial=new Serial();
+    try{
+      serial.open({device:'/dev/ttyS3',baud:115200},()=>{},()=>{});
+      const message=M.encodeSessionStartWithId('client-demo','serial-test','学习书本🌱 "{}"',60,0);
+      assert.equal(await serial.send(message),true);assert(chunks.length>1);assert(chunks.every(chunk=>chunk.length<=16));
+      assert.equal(delays.length,chunks.length-1);assert(delays.every(ms=>ms>=40));
+      const filtered=Uint8Array.from(chunks.flat().map(byte=>byte>=32&&byte<=126?byte:46));const decoded=[];
+      Serial.consumeFrames(new Uint8Array(),filtered.buffer,text=>decoded.push(JSON.parse(text)));
+      assert.deepEqual(decoded,[JSON.parse(message)]);
+    }finally{serial.close();uartMock.writeData=originalWrite;global.setTimeout=originalTimeout;global.setInterval=originalInterval;global.clearInterval=originalClear;}
   });
   await test('Closing or replacing a serial connection cancels pending writes from the previous session', async () => {
     const {SerialMessageTransport:Serial}=load('SerialMessageTransport','sync');

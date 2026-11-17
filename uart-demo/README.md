@@ -28,4 +28,6 @@ g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-fram
 
 ArkTS/Native 声明：`openUart(path, baud): boolean`、`closeUart(): void`、`writeData(bytes): number`、`readData(): Uint8Array`。写入返回实际接受字节数，读取立即返回；UI 处理部分写入并清理轮询定时器。Native 控制器由当前 JS 环境持有并在环境销毁时清理，不保存 ArkTS 对象或异步借用 TypedArray 内存。
 
-实物 UART 权限、引脚、星闪双向透传与丢包表现尚待上板验证。
+当前 SC3568HA 为 32 位 ARM 应用系统，工程使用 OpenHarmony SDK12 并包含 `armeabi-v7a`。仅打包 arm64 会导致串口 Native 模块无法加载。
+
+2026-11-17 已在两块板上确认 UART3 可打开，现有 HH-D02 固件可双向转发，但反向会替换非打印字节并在连续大块发送时丢片。Demo 因此采用 16 字节、40ms 间隔发送；它仍是原始字节测试工具，会如实显示模块对中文与换行的修改。主应用另以 JSON Unicode 转义和对象边界分帧兼容该固件；本次未重烧星闪固件。

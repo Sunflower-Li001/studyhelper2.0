@@ -6,6 +6,7 @@
       "arguments": "-DOHOS_STL=c++_shared",
       "cppFlags": "",
       "abiFilters": [
+        "armeabi-v7a",
         "arm64-v8a"
       ]
     }
