@@ -4,4 +4,5 @@ export interface StudyStatePayload {
   focusState: string;
   remainSeconds: number;
   faceVisible: boolean;
+  observing?: boolean;
 }
