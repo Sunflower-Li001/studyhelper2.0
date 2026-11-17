@@ -31,6 +31,9 @@ struct UartDemo {
     }
     try {
       this.closePort();
+      if (typeof uart === 'undefined' || typeof uart.openUart !== 'function') {
+        throw new Error('串口原生库未加载，请安装包含本板 CPU 架构的 OpenHarmony 版本');
+      }
       this.opened = uart.openUart(this.devicePath.trim(), baud);
       this.decoder = new util.TextDecoder('utf-8');
       this.status = '本机串口已打开，等待接收数据';
@@ -81,12 +84,15 @@ struct UartDemo {
       }
       if (bytes.length === 0 || bytes.length > 4096) { throw new Error('每次发送 1 至 4096 字节'); }
       let offset: number = 0;
-      const deadline: number = systemDateTime.getTime() + 3000;
+      const deadline: number = systemDateTime.getTime() + 5000 + Math.ceil(bytes.length / 16) * 40;
       while (offset < bytes.length) {
         if (generation !== this.generation || !this.opened) { return; }
         if (systemDateTime.getTime() > deadline) { throw new Error('写入超时，已写入 ' + offset + ' 字节；请核对接收端'); }
-        offset += uart.writeData(bytes.subarray(offset));
-        if (offset < bytes.length) { await new Promise<void>((resolve) => { setTimeout(resolve, 20); }); }
+        const chunk: Uint8Array = bytes.subarray(offset, Math.min(offset + 16, bytes.length));
+        const written: number = uart.writeData(chunk);
+        if (!Number.isInteger(written) || written < 0 || written > chunk.length) { throw new Error('串口返回了无效写入长度'); }
+        offset += written;
+        if (offset < bytes.length) { await new Promise<void>((resolve) => { setTimeout(resolve, 40); }); }
       }
       this.status = '已写入本机串口 ' + offset + ' 字节'; this.log('TX ' + offset + ' 字节');
     } catch (error) {

@@ -565,6 +565,9 @@ struct ClientPage {
     const type: string = this.getPacketType(messageText);
     if (type === MessageType.REGISTER_ACK) {
       const ack = MessageCodec.decodeRegisterAck(messageText);
+      if (this.uartLinkMode) {
+        console.info(`[StudyUART] Pair reply valid=${ack !== null}, active=${this.pageActive}, matches=${ack?.payload.pairCode === this.pairCode.trim()}`);
+      }
       if (ack === null || !this.pageActive || ack.payload.pairCode !== this.pairCode.trim()) { return; }
       this.clearConnectionTimers();
       this.connectionState = ack !== null && ack.payload.accepted ? ConnectionState.CONNECTED : ConnectionState.DISCONNECTED;
