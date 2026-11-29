@@ -40,7 +40,7 @@ ohpm install
 
 - 森林快照：在 `cloud-server` 中执行 `npm ci`、`npm start`，默认端口 8081。
 - 语音识别与合成：安装 `requirements.txt` 中的 Python 依赖，准备 Vosk 模型后执行 `python stt_server.py`，默认端口 8080。模型准备见 [模型说明](openharmony-app/model/README.md)。
-- YOLO 对照实验：`detect_server.py` 为 `detect_server_onnx.py` 的兼容入口，共用 ONNX CPU 实现，端口 8090，二选一。当前学习状态判断不依赖此服务；空检测、低分或多个结果为 unknown。`best.onnx` 为原项目模型，PyTorch 权重未打包。
+- YOLO 对照实验：`detect_server.py` 为 `detect_server_onnx.py` 的兼容入口，共用 ONNX CPU 实现，端口 8090，二选一。当前学习状态判断不依赖此服务；空检测、低分或多个结果为 unknown。`best.onnx` 为团队原创模型，PyTorch 权重未打包。
 
 统一启动：先按模型说明准备 Vosk，在根目录执行 `node scripts/start-services.cjs --check`，再执行 `node scripts/start-services.cjs`；仅需 CPU 模型对照时加 `--with-yolo`。Ctrl+C 停止全部子服务。开发板接入前按 [应用说明](openharmony-app/README.md) 配置可达的局域网监听地址。
 
@@ -108,6 +108,6 @@ node --test openharmony-app/cloud-server/tests/*.test.cjs
 
 ## 资源与配置
 
-真实API Key、证书、签名密码、本机SDK配置、依赖安装目录和编译产物均不包含在仓库中。团队可授权的原创源码采用[MIT许可证](LICENSE)；驱动、模型、贴图及其他来源文件按[第三方资源说明](THIRD_PARTY_NOTICES.md)处理。原YOLO模型和部分既有图片的再分发权尚未核清，公开发布或打包提交前应从公开源码范围移出这些文件，或补齐授权与来源。
+真实API Key、证书、签名密码、本机SDK配置、依赖安装目录和编译产物均不包含在仓库中。团队原创的业务源码、脚本、文档、YOLO模型与应用图片采用[MIT许可证](LICENSE)；第三方驱动、Vosk模型、材质贴图与RKNN头文件按[第三方资源说明](THIRD_PARTY_NOTICES.md)保留各自许可。团队拍摄的实物照片随仓库公开展示。
 
 比赛源码附件从同一提交版本导出，保留开源源码及其许可证，不打入依赖安装目录、工具和构建产物。
