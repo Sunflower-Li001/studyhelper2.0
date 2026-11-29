@@ -1,12 +1,10 @@
-# StudyHelper 2.0 · 鸿芯智学
+# 鸿芯智学 · 桌面学习陪伴系统
 
 [![软件检查](https://github.com/Sunflower-Li001/studyhelper2.0/actions/workflows/verify.yml/badge.svg)](https://github.com/Sunflower-Li001/studyhelper2.0/actions/workflows/verify.yml)
 
-基于鸿蒙学习终端、LoRa 环境节点和手机 VR 的学习陪伴系统。目标是把单人学习任务、桌面环境反馈与森林成长连接起来，让学习成果可见、环境调节有据可依。
+鸿芯智学面向单人桌面学习。学习者在A端创建任务，摄像头采集画面，云端视觉服务返回可见行为证据；A端核对并平滑学习状态，再将任务和状态同步给B端。B端展示森林成长、保存成果，并通过环境网关查看桌面光照、温湿度和设备状态。手机网页可查看三维森林与学习环境舱。
 
-当前开发界面：**原版布局 + 云联智控（2026-11-13）**。[版本记录](CHANGELOG.md) · [GitHub 实际检查结果](https://github.com/Sunflower-Li001/studyhelper2.0/actions/workflows/verify.yml)
-
-此仓库汇集 StudyHelper 与云联智控的源码、资源和硬件设计，作为 2.0 开发基线。现已接入鸿蒙森林端的环境桥接、休息模式和网页森林同步，并提供无硬件的软件联调演示。真实摄像头、NPU 与 LoRa 负载仍待上板验收。
+项目包含两块SC3568HA终端、两块HH-D02星闪模块、三块STM32环境节点板及配套云服务和网页。代码、硬件资料、部署说明与验证记录分目录保存。[版本记录](CHANGELOG.md) · [软件检查](https://github.com/Sunflower-Li001/studyhelper2.0/actions/workflows/verify.yml)
 
 ## 目录与现有能力
 
@@ -18,11 +16,11 @@
 | [hardware](hardware/) | 三块板的原理图与嘉立创工程 | 网关板、采集板、执行板硬件资料 |
 | [deploy](deploy/) | Nginx HTTPS 与 MQTT WebSocket 代理配置 | 网页与消息服务部署参考 |
 
-鸿蒙应用当前使用 DeepSeek 视觉接口观察可见行为，帧差用于辅助采样，原 YOLO 服务保留作对照。双端通信使用局域网 TCP；LoRa 节点采用 STM32 HAL 固件。本地 RKNN 的 ArkTS/Native 接口、预处理、推理调用及清理已经接入，默认仍用云端；真实 NPU 推理待上板。OpenHarmony 分布式软总线尚未接入。
+鸿蒙应用通过DeepSeek视觉接口分析压缩后的单帧画面，帧差用于过滤无效采样。A/B双端支持UART3接星闪模块通信，局域网TCP可作备选链路；星闪只传任务和状态，不传相机画面。三块STM32板分别负责网关、环境采集和设备执行。本地RKNN推理接口已接入代码，当前视觉识别使用云端服务。
 
 ## 鸿蒙应用
 
-首页及 A/B 两端恢复原版森林界面，保留原背景、任务操作、相机、树木成长和森林统计。B 端以一块原风格卡片接入云联智控的环境数据、补光/通风控制、水泵反馈与休息入口。[两端页面和验证范围](docs/BOARD_UI.md)。
+同一款ArkTS/ArkUI应用安装在两块终端上，启动后分别选择A学习观察端和B森林陪伴端。A端负责任务、相机采样和状态核对；B端接收任务状态，展示森林、保存成果，并提供环境读数、设备控制和休息入口。[两端页面和验证范围](docs/BOARD_UI.md)。
 
 用 DevEco Studio 打开 **`openharmony-app` 子目录**。目标 SDK、签名及操作流程见 [应用说明](openharmony-app/README.md)。首次使用时，在该目录执行：
 
@@ -34,7 +32,7 @@ Copy-Item entry/src/main/ets/service/LocalBridgeConfig.example.ets entry/src/mai
 ohpm install
 ```
 
-在本机填写 API Key、服务器地址和 DevEco Studio 生成的签名配置，再构建安装。同一应用分别选择学习端 A 和森林端 B，B 使用 TCP 9090 接收 A 的任务与状态消息。
+在本机填写API Key、服务器地址和DevEco Studio生成的签名配置，再构建安装。同一应用分别选择A端和B端。两板使用星闪时，在各自的串口连接页选择UART3，设备路径预填`/dev/ttyS3`，波特率为115200、8N1；也可选择局域网TCP链路。配对步骤见[串口与星闪通信说明](docs/SERIAL_LINK.md)。
 
 语音、森林快照和环境桥接可以部署到云端，使日常使用脱离电脑。应用语音地址支持完整 HTTPS URL，识别、播报及环境接口带鉴权；独立目录、systemd、Nginx 路由与回退步骤见 [云端部署说明](docs/CLOUD_DEPLOYMENT.md)。
 
@@ -77,20 +75,18 @@ iot-firmware/03_Actuator/xAPP/MDK-ARM/xAPP.uvprojx
 
 MQTT 主题为 `gateway/sensor`、`gateway/control` 和 `gateway/state`。设备控制以网关/执行节点的状态回报为准，命令发送成功本身不代表负载已经动作。
 
-## 已完成的软件联动
+## 协同链路与验证范围
 
-学习端 A → TCP → 森林端 B → HTTP 桥接服务 → MQTT → LoRa 网关。手机网页通过同一桥接读取森林与环境，原一对一 TCP 任务通道保留。
+任务与学习状态由A端经UART3和星闪模块送到B端；B端通过HTTPS桥接服务读取和保存森林状态。环境链路由B端、桥接服务、MQTT网关与LoRa采集/执行节点组成，手机网页从同一服务读取森林和环境数据。
 
-- B 端串行发送森林心跳，显示温湿度、光照与设备反馈，支持补光/通风控制。
-- 进入休息向 A 发送暂停命令；返回学习保持暂停，手动继续后恢复观察。
-- 服务区分 demo/live，校验令牌、房间、消息序号、有效期与指令幂等。学习模式补光尊重手动操作。
-- 网页展示成果树与当前成长，支持手机布局、双目视图与只读旁观。
+- 两块SC3568HA与两块HH-D02已完成UART3双向传输和应用配对握手；验证记录见[串口与星闪通信说明](docs/SERIAL_LINK.md)。
+- A端已验证联网后的相机采样和书写识别；短暂停笔进入观察缓冲，恢复有效证据后继续计分。验证范围见[双端页面说明](docs/BOARD_UI.md)。
+- B端显示环境数据和设备状态，支持补光/通风控制；系统可根据照度自动控制补光灯，学习者也能手动调整。设备控制以节点状态回报为准。
+- 网页展示三维森林与环境舱，支持手机双目视图。
+
+LoRa节点与实际负载的完整实物联动、本地NPU推理以及手机头显体验仍需分别验收。水泵采用限时手动控制。
 
 [运行本机软件演示](docs/SOFTWARE_DEMO.md) · [桥接协议和部署](docs/BRIDGE.md) · [实际迭代记录](CHANGELOG.md)
-
-待实物验收：摄像头画面、双板断线恢复、NPU 驱动与模型推理、LoRa 与实际负载、手机姿态/麦克风。当前旧 YOLO 模型存在单人场景漏检，后续需要针对实际机位准备数据与验证；不能将没有异常检测当作专注证据。
-
-水泵使用显式确认与限时控制，不以学习奖励自动浇水；原网关的空气湿度策略也不能作为盆栽缺水证据。
 
 ## 验证
 
@@ -102,9 +98,9 @@ node --test web-vr/tests/*.test.mjs
 node --test openharmony-app/cloud-server/tests/*.test.cjs
 ```
 
-本机软件回归共 113 项：63 项鸿蒙逻辑、20 项桥接/快照/实际本机 MQTT 联调、13 项网页逻辑、17 项模型和语音服务检查。Linux CI 另运行 5 项真实 Node-API 异步测试，以及 C++ AddressSanitizer/UBSan 验证程序，共 118 项计数检查。测试 SDK 和设备替身的范围见验证记录。
+软件回归由`scripts/verify-software.cjs`执行，覆盖鸿蒙逻辑、桥接/快照、网页逻辑以及模型和语音服务；Linux CI另执行Node-API异步测试与C++内存检查。各项结果以当次运行记录和[软件检查](https://github.com/Sunflower-Li001/studyhelper2.0/actions/workflows/verify.yml)为准。
 
-鸿蒙 HAP 已完成 arm64-v8a/x86_64 Native 编译、打包与本机签名。三套 STM32 固件使用本机 Keil ARMCC 5.06 编译，均 0 错误、0 警告；复现命令为 `./scripts/build-firmware.ps1`，可用 `-KeilPath` 指定工具路径。生成文件不提交 Git。实物摄像头、双板协作、NPU 与外设动作仍需验收。
+鸿蒙HAP已完成Native编译、打包与本机签名；目标开发板的原生库架构和安装说明见[串口与星闪通信说明](docs/SERIAL_LINK.md)。三套STM32固件可用`./scripts/build-firmware.ps1`复现编译，生成文件不提交Git。实物验证范围按上述链路分别记录。
 
 一键软件回归：`node scripts/verify-software.cjs`。执行前安装网页/桥接 npm 依赖及 `ai/requirements.txt`；检查不调用付费 AI，不向实物发送控制命令。
 
@@ -112,6 +108,6 @@ node --test openharmony-app/cloud-server/tests/*.test.cjs
 
 ## 资源与配置
 
-真实 API Key、证书、签名密码、本机 SDK 配置、依赖安装目录和编译产物均不包含在仓库中。浏览器离线语音模型保留一份带来源与许可证的压缩包，Python 语音服务可复用它。第三方许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+真实API Key、证书、签名密码、本机SDK配置、依赖安装目录和编译产物均不包含在仓库中。团队可授权的原创源码采用[MIT许可证](LICENSE)；驱动、模型、贴图及其他来源文件按[第三方资源说明](THIRD_PARTY_NOTICES.md)处理。原YOLO模型和部分既有图片的再分发权尚未核清，公开发布或打包提交前应从公开源码范围移出这些文件，或补齐授权与来源。
 
-本仓库提供开发源码；比赛精简源码附件需按赛事文件数量、目录层级和体积要求另行整理。
+比赛源码附件从同一提交版本导出，保留开源源码及其许可证，不打入依赖安装目录、工具和构建产物。
